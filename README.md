@@ -1,6 +1,32 @@
 # Robotics CleanOps Dashboard
 
-Fleet operations dashboard for Keenon KLEENBOT C40 cleaning robots.
+Fleet operations dashboard for Keenon KLEENBOT C40 cleaning robots across several sites.
 
-- `frontend/`: React (Vite) web app
-- `backend/`: Node.js + Express API with MySQL via Prisma (planned)
+| Folder | What it is | Status |
+| --- | --- | --- |
+| `frontend/` | React 18 + Vite web app (all 17 screens from the prototype) | Built, runs on sample data |
+| `backend/` | Node.js + Express API, MySQL via Prisma | Planned |
+| `docs/` | API contract between the two | Draft |
+
+## Run the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # production build in frontend/dist
+```
+
+By default the app runs in **mock mode**: sample data is generated in the browser and a
+simulated live feed moves robots every 2 seconds. No backend is needed.
+
+To point it at the Express backend later, copy `frontend/.env.example` to `frontend/.env` and set
+`VITE_API_MODE=http`. The dev server proxies `/api` to `VITE_API_PROXY` (default `http://localhost:4000`).
+The endpoints the frontend expects are in [docs/api-contract.md](docs/api-contract.md).
+
+## Scope assumptions
+
+- **View-only.** The dashboard reads robot data and sends no commands (start/stop tasks) to robots.
+  This is an open question in the BRD; it was assumed view-only until confirmed.
+- Keenon API access, state enumerations, coordinate origin and fault codes are still to be confirmed,
+  so the values that depend on them are placeholders (marked `TODO(BRD open question)` in code).
