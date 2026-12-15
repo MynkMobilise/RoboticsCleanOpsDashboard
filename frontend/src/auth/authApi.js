@@ -31,24 +31,25 @@ function nameFromEmail(email) {
 }
 
 const mock = {
-  async tenantLogin({ workspace, email, password }) {
+  async tenantLogin({ email, password }) {
     await wait();
-    const t = mockTenants()[workspace];
-    if (!t) throw new Error(`No workspace called "${workspace}". Check the ID or create a new tenant account.`);
     if (password.length < 8) throw new Error('Email or password is incorrect.');
+    // The backend finds the tenant from the user's email. Here: a tenant whose admin signed up
+    // with this email, otherwise the demo tenant.
+    const t = Object.values(mockTenants()).find((x) => x.admin.email === email) || DEMO_TENANT;
     const name = t.admin.email === email ? t.admin.name : nameFromEmail(email);
     return { role: 'tenant', user: { name, email }, tenant: { id: t.id, name: t.name } };
   },
-  async adminLogin({ email, password, otp }) {
+  async adminLogin({ email, password }) {
     await wait();
     if (password.length < 8) throw new Error('Email or password is incorrect.');
-    if (!/^\d{6}$/.test(otp)) throw new Error('The verification code must be 6 digits.');
     return { role: 'superadmin', user: { name: nameFromEmail(email), email }, tenant: null };
   },
   async tenantSignup({ orgName, workspace, name, email }) {
     await wait(900);
     const all = mockTenants();
     if (all[workspace]) throw new Error(`The workspace ID "${workspace}" is taken. Try another.`);
+    if (Object.values(all).some((t) => t.admin.email === email)) throw new Error('An account with this email already exists. Sign in instead.');
     const saved = JSON.parse(localStorage.getItem(TENANTS_KEY) || '{}');
     saved[workspace] = { id: workspace, name: orgName, admin: { name, email } };
     localStorage.setItem(TENANTS_KEY, JSON.stringify(saved));

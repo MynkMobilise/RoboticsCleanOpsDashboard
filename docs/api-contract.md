@@ -59,8 +59,8 @@ Errors return a non-2xx status with `{ "message": "…" }`, which the form shows
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/auth/tenant/login` | `{ workspace, email, password }` | session |
-| POST | `/api/auth/admin/login` | `{ email, password, otp }` (6-digit TOTP code) | session |
+| POST | `/api/auth/tenant/login` | `{ email, password }` (the backend finds the user's tenant from the email, so emails are unique across tenants) | session |
+| POST | `/api/auth/admin/login` | `{ email, password }` | session |
 | POST | `/api/auth/tenant/signup` | `{ orgName, workspace, fleetSize, name, email, phone, password }` | `{ tenant: { id, name } }` |
 | POST | `/api/auth/logout` | `{}` | `{}` |
 
@@ -72,7 +72,7 @@ Session shape:
   "tenant": { "id": "acme-facilities", "name": "Acme Facilities Pvt Ltd" } }   // null for superadmin
 ```
 
-`workspace` is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if it is taken.
+`workspace` is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if the workspace ID or the email is already in use.
 
 ## Open items (from the BRD)
 

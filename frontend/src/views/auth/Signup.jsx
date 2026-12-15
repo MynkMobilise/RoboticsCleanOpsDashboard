@@ -56,7 +56,7 @@ export function Signup() {
         orgName: f.orgName.trim(), workspace: f.workspace, fleetSize: f.fleet || null,
         name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim() || null, password: f.password,
       });
-      nav('/login', { state: { workspace: tenant.id, notice: `Workspace “${tenant.name}” is ready. Sign in with the email and password you just set.` } });
+      nav('/login', { state: { email: f.email.trim().toLowerCase(), notice: `Workspace “${tenant.name}” is ready. Sign in with the email and password you just set.` } });
     } catch (e) {
       setFormErr(e.message);
       setBusy(false);
@@ -80,7 +80,7 @@ export function Signup() {
               value={f.orgName} error={errs.orgName}
               onChange={(e) => setF({ ...f, orgName: e.target.value, ...(wsTouched ? {} : { workspace: slug(e.target.value) }) })} />
             <Field id="workspace" label="Workspace ID" icon="key" placeholder="acme-facilities"
-              value={f.workspace} error={errs.workspace} hint="Your team enters this when signing in."
+              value={f.workspace} error={errs.workspace} hint="A unique ID for your organisation."
               onChange={(e) => { setWsTouched(true); setF({ ...f, workspace: slug(e.target.value) }); }} />
           </div>
           <div className="af">
