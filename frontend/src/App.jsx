@@ -1,6 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
-import { useDash } from './state/DashboardContext.jsx';
+import { DashboardProvider, useDash } from './state/DashboardContext.jsx';
+import { RequireAuth, useAuth } from './auth/AuthContext.jsx';
+import { Login } from './views/auth/Login.jsx';
+import { Signup } from './views/auth/Signup.jsx';
 import { Overview } from './views/Overview.jsx';
 import { LiveMap } from './views/LiveMap.jsx';
 import { Fleet } from './views/Fleet.jsx';
@@ -16,7 +19,8 @@ const ROUTES = {
   components: Components, water: Water, contracts: Contracts, 'data-map': DataMap,
 };
 
-export default function App() {
+/** The fleet dashboard. Only mounted once signed in, so fleet data is not loaded for visitors. */
+function Dashboard() {
   const { model, error } = useDash();
   if (error) return <div className="boot"><h2>Could not load fleet data</h2><p>{error}</p></div>;
   if (!model) return <div className="boot"><p>Loading fleet…</p></div>;
@@ -26,6 +30,23 @@ export default function App() {
         {Object.entries(ROUTES).map(([path, El]) => <Route key={path} path={'/' + path} element={<El />} />)}
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
+    </Routes>
+  );
+}
+
+/** Signed-in users skip the auth pages. */
+function GuestOnly({ children }) {
+  const { session } = useAuth();
+  return session ? <Navigate to="/overview" replace /> : children;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<GuestOnly><Login role="tenant" /></GuestOnly>} />
+      <Route path="/admin/login" element={<GuestOnly><Login role="superadmin" /></GuestOnly>} />
+      <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
+      <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
     </Routes>
   );
 }

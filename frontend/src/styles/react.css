@@ -1,4 +1,5 @@
 /* Small additions for the React build; app.css is the prototype stylesheet unchanged. */
+#root{height:100%} /* lets .main be the scroll container under body{overflow:hidden} */
 a.nav{text-decoration:none}
 .boot{height:100%;display:grid;place-content:center;text-align:center;color:var(--muted);font:500 15px var(--body)}
 .boot h2{color:var(--navy);margin-bottom:6px}

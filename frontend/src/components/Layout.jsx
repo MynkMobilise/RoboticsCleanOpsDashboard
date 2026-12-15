@@ -9,6 +9,21 @@ import { apiMode } from '../api/client.js';
 import { Drawer } from '../drawer/Drawer.jsx';
 import { Fx } from './Fx.jsx';
 import { Icon } from './ui.jsx';
+import { useAuth } from '../auth/AuthContext.jsx';
+
+function WhoAmI() {
+  const { session, logout } = useAuth();
+  const initials = session.user.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  return (
+    <div className="whoami">
+      <span className="av">{initials}</span>
+      <div><b title={session.user.email}>{session.user.name}</b><small>{session.role === 'superadmin' ? 'Super admin' : session.tenant.name}</small></div>
+      <button onClick={logout} title="Sign out" aria-label="Sign out">
+        <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg>
+      </button>
+    </div>
+  );
+}
 
 function Clock() {
   const [now, setNow] = useState(new Date());
@@ -44,6 +59,7 @@ export function Layout() {
           <footer>
             <b><i />Telemetry link {S.live ? 'active' : 'paused'}</b>
             {apiMode === 'mock' ? <>Sample data · view-only<br />Live feed is simulated in the browser</> : <>Connected to CleanOps API · view-only</>}
+            <WhoAmI />
           </footer>
         </aside>
         <main className="main" id="main">
