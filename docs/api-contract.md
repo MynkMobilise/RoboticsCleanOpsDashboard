@@ -51,6 +51,29 @@ Polled every 2 seconds while "Live" is on. Returns only what changed since the l
 }
 ```
 
+## Auth
+
+Login and signup pages call these (see `frontend/src/auth/authApi.js`). In mock mode they run in the browser instead.
+The backend should set an httpOnly session cookie on login; the frontend stores only the returned profile.
+Errors return a non-2xx status with `{ "message": "…" }`, which the form shows as is.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/auth/tenant/login` | `{ workspace, email, password }` | session |
+| POST | `/api/auth/admin/login` | `{ email, password, otp }` (6-digit TOTP code) | session |
+| POST | `/api/auth/tenant/signup` | `{ orgName, workspace, fleetSize, name, email, phone, password }` | `{ tenant: { id, name } }` |
+| POST | `/api/auth/logout` | `{}` | `{}` |
+
+Session shape:
+
+```jsonc
+{ "role": "tenant" | "superadmin",
+  "user": { "name": "Priya Sharma", "email": "priya@acme.com" },
+  "tenant": { "id": "acme-facilities", "name": "Acme Facilities Pvt Ltd" } }   // null for superadmin
+```
+
+`workspace` is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if it is taken.
+
 ## Open items (from the BRD)
 
 - Keenon API access and field names for cleaning logs, faults and component counters.
