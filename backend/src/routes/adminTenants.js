@@ -100,10 +100,13 @@ adminTenantsRouter.post('/', async (req, res) => {
   const b = tenantCreateBody.parse(req.body);
   const passwordHash = b.admin.password ? await hashPassword(b.admin.password) : null;
   const id = await prisma.$transaction(async (db) => {
-    if (b.code && (await db.tenant.findUnique({ where: { code: b.code } }))) {
-      throw conflict('This workspace ID is already taken.', { fields: { code: 'Already taken.' } });
+    const same = b.code ? await db.tenant.findUnique({ where: { code: b.code }, select: { id: true, name: true } }) : null;
+    if (same) throw conflict(`The workspace ID is already used by ${same.name}.`, { fields: { code: 'Already taken.' }, existing: same });
+    const owner = await db.user.findUnique({ where: { email: b.admin.email }, select: { tenant: { select: { id: true, name: true } } } });
+    if (owner) {
+      throw conflict(owner.tenant ? `${b.admin.email} is already a user of ${owner.tenant.name}.` : 'A user with this email already exists.',
+        { fields: { 'admin.email': 'Already in use.' }, ...(owner.tenant ? { existing: owner.tenant } : {}) });
     }
-    await assertEmailFree(b.admin.email, db);
     const t = await db.tenant.create({
       data: {
         name: b.name, code: b.code || (await freeCode(b.name, db)),

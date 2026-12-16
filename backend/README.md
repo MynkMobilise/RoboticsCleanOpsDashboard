@@ -52,6 +52,9 @@ Microsoft 365 (`smtp.office365.com:587`), Google Workspace (`smtp.gmail.com:587`
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` and `APP_URL` (the frontend's public URL, used in links) in `.env`.
 With no `SMTP_HOST`, emails are printed to the server log instead and marked `LOGGED`; the super admin console then shows the link to share by hand.
 The server checks the SMTP login at startup and logs the result. Every email is recorded in `email_logs`.
+If the SMTP server does not answer, sending gives up after `SMTP_TIMEOUT_MS` (default 10000) instead of hanging the page, and the email is marked `FAILED`.
+Super admins see the email status on the Overview page ("Email sending": Check again, Send me a test email), and a warning bar across the console when email is not set up or failing (`GET /api/admin/mail`, `POST /api/admin/mail/check`, `POST /api/admin/mail/test`).
+To resend an invite: open the tenant, then the user's More menu, then Resend invite.
 
 **Contract expiry reminders.** The server checks AMC/CMC end dates at startup and then every `CONTRACT_ALERT_HOURS` (default 6; `0` turns it off).
 Each contract gets one reminder 60, 30 and 7 days before its end date and one on the day it ends, sent to every active super admin and to the tenant's active admins.

@@ -22,6 +22,7 @@ export function TenantNew() {
   const [codeTouched, setCodeTouched] = useState(false);
   const [errs, setErrs] = useState({});
   const [formErr, setFormErr] = useState('');
+  const [existing, setExisting] = useState(null);
   const [busy, setBusy] = useState(false);
   const up = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
 
@@ -58,6 +59,7 @@ export function TenantNew() {
     } catch (e) {
       setErrs(fieldErrors(e, SERVER_FIELDS));
       setFormErr(e.message);
+      setExisting(e.existing || null);
       setBusy(false);
     }
   }
@@ -68,6 +70,12 @@ export function TenantNew() {
         <Link to="/admin/tenants" className="aback"><Icon n="back" />All tenants</Link>
       </header>
       <FormError msg={formErr} />
+      {existing && (
+        <p className="anote">
+          If you clicked Create twice, the first click already created it. <Link to={`/admin/tenants/${existing.id}`}>Open {existing.name}</Link> to
+          see its tenant admin, and use <b>Resend invite</b> there if the email did not arrive.
+        </p>
+      )}
       <form onSubmit={submit} noValidate className="auth-form">
         <fieldset>
           <legend><b>1</b>Organisation</legend>

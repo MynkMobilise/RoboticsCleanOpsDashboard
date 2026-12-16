@@ -21,6 +21,11 @@ export const config = {
       port: Number(process.env.SMTP_PORT || 587),
       secure: process.env.SMTP_SECURE === 'true',
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+      // Fail in seconds, not minutes, when the host is wrong or the port is blocked (nodemailer waits 2-10 min by default),
+      // so a page that sends an email never hangs.
+      connectionTimeout: Number(process.env.SMTP_TIMEOUT_MS || 10000),
+      greetingTimeout: Number(process.env.SMTP_TIMEOUT_MS || 10000),
+      socketTimeout: Number(process.env.SMTP_TIMEOUT_MS || 10000) * 2,
     },
   },
 };

@@ -33,13 +33,32 @@ export async function sendMail({ to, subject, html, text, template, userId = nul
     error = String(e.message || e).slice(0, 500);
     console.error('[mail] send failed:', error);
   }
+  if (status === 'SENT') lastCheck = { ok: true, error: null, at: new Date() };
+  if (status === 'FAILED') lastCheck = { ok: false, error, at: new Date() };
   await prisma.emailLog.create({ data: { toEmail: to, subject, template, status, error, userId, tenantId } }).catch((e) => console.error('[mail] log failed:', e.message));
   return { status, error };
 }
 
 /** Checks the SMTP login at startup so a wrong password shows up in the log right away. */
+/** Result of the last SMTP check, shown to super admins so a broken setup is visible in the console. */
+let lastCheck = { ok: null, error: null, at: null };
+
 export async function verifyMailer() {
   const t = transport();
-  if (!t) return console.log('[mail] No SMTP_HOST set: emails are printed to this log, not sent.');
-  try { await t.verify(); console.log(`[mail] SMTP ready (${config.mail.smtp.host}).`); } catch (e) { console.error('[mail] SMTP check failed:', e.message); }
+  if (!t) { lastCheck = { ok: false, error: null, at: new Date() }; return console.log('[mail] No SMTP_HOST set: emails are printed to this log, not sent.'); }
+  try {
+    await t.verify();
+    lastCheck = { ok: true, error: null, at: new Date() };
+    console.log(`[mail] SMTP ready (${config.mail.smtp.host}).`);
+  } catch (e) {
+    lastCheck = { ok: false, error: String(e.message || e).slice(0, 300), at: new Date() };
+    console.error('[mail] SMTP check failed:', e.message);
+  }
+}
+
+/** { mode: 'smtp' | 'log', host, port, from, ok, error, checkedAt }. No passwords. */
+export function mailStatus() {
+  const smtp = config.mail.transport === 'smtp';
+  return { mode: smtp ? 'smtp' : 'log', host: smtp ? config.mail.smtp.host : null, port: smtp ? config.mail.smtp.port : null,
+    from: config.mail.from, ok: lastCheck.ok, error: lastCheck.error, checkedAt: lastCheck.at };
 }

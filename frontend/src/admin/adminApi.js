@@ -20,7 +20,7 @@ async function req(method, path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) notifyUnauthorized(data.message);
-  if (!res.ok) throw new ApiError(res.status, data.message || `Request failed (${res.status})`, data.fields);
+  if (!res.ok) throw Object.assign(new ApiError(res.status, data.message || `Request failed (${res.status})`, data.fields), data.existing ? { existing: data.existing } : {});
   return data;
 }
 
@@ -45,6 +45,9 @@ const http = {
   updateRobot: (id, b) => req('PATCH', `/admin/robots/${id}`, b),
   assignRobots: (robotIds, tenantId) => req('POST', '/admin/robots/assign', { robotIds, tenantId }),
   overview: () => req('GET', '/admin/overview'),
+  mailStatus: () => req('GET', '/admin/mail'),
+  mailCheck: () => req('POST', '/admin/mail/check', {}),
+  mailTest: () => req('POST', '/admin/mail/test', {}),
   listContracts: ({ q = '', tenant = '', type = '', state = '', page = 1, pageSize = 25 } = {}) => req('GET', `/admin/contracts?${new URLSearchParams({ q, tenant, type, state, page, pageSize })}`),
   getContract: (id) => req('GET', `/admin/contracts/${id}`),
   createContract: (b) => req('POST', '/admin/contracts', b),
@@ -483,6 +486,11 @@ mock.overview = async () => {
 };
 
 mock.listAudit = (f) => mockListAudit(f);
+// Sample mode never sends email: invite and reset links are shown on screen instead.
+const MOCK_MAIL = { mode: 'mock', host: null, port: null, from: null, ok: null, error: null, checkedAt: null, failedLast24h: 0, lastFailed: null };
+mock.mailStatus = async () => MOCK_MAIL;
+mock.mailCheck = async () => MOCK_MAIL;
+mock.mailTest = async () => ({ to: null, status: 'LOGGED', error: null, mail: MOCK_MAIL });
 
 // ---- mock super admins: mirrors backend/src/routes/adminUsers.js -----------
 const superFind = (d, id) => { const u = d.users.find((x) => x.id === Number(id) && x.role === 'SUPER_ADMIN'); if (!u) throw new ApiError(404, 'Super admin not found.'); return u; };

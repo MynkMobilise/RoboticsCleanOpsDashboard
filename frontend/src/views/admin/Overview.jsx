@@ -9,6 +9,7 @@ import { StatusBadge, fmtDate, fmtDateTime } from '../../admin/ui.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
 import { ROBOT_ACTION } from '../../domain/tenancy.js';
+import { MailCard } from '../../admin/MailStatus.jsx';
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -107,6 +108,8 @@ export function Overview() {
           ) : <p className="amuted">No robot activity yet.</p>}
         </Card>
 
+        <div className="grid">
+        <MailCard />
         <Card title="Newest tenants" extra={<Link className="btn" to="/admin/tenants/new"><Icon n="plus" />Add tenant</Link>}>
           {o.newestTenants.length ? (
             <ul className="ovfeed">
@@ -120,6 +123,7 @@ export function Overview() {
             </ul>
           ) : <p className="amuted">No tenants yet.</p>}
         </Card>
+        </div>
       </div>
     </>
   );

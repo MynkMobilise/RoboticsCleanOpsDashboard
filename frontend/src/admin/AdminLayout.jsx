@@ -7,6 +7,7 @@ import { Fx } from '../components/Fx.jsx';
 import { Icon } from '../components/ui.jsx';
 import { WhoAmI } from '../components/Layout.jsx';
 import { authMode } from '../auth/authApi.js';
+import { MailBanner } from './MailStatus.jsx';
 
 const Ctx = createContext(null);
 export const useAdmin = () => useContext(Ctx);
@@ -71,7 +72,7 @@ export function AdminLayout() {
             <div className="ttl"><h1>{head.title}</h1>{head.sub ? <p>{head.sub}</p> : null}</div>
             {authMode === 'mock' ? <span className="sample">Sample data</span> : null}
           </div>
-          <div className="view adm"><Outlet /></div>
+          <div className="view adm"><MailBanner /><Outlet /></div>
         </main>
       </div>
       <div className="scrim" onClick={() => setNavOpen(false)} />

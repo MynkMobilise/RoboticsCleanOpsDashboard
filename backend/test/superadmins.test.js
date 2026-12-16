@@ -89,3 +89,25 @@ test('changes are in the audit log', async () => {
   const acts = r.body.entries.map((e) => e.action);
   for (const a of ['SUPER_ADMIN_ADDED', 'INVITE_ACCEPTED', 'USER_DEACTIVATED', 'SUPER_ADMIN_REMOVED']) assert.ok(acts.includes(a), a);
 });
+
+test('email status, test email, and a repeated Create points to the tenant already made', async () => {
+  const s = await call('ana', 'GET', '/admin/mail');
+  assert.equal(s.status, 200);
+  assert.equal(s.body.mode, 'log');
+  assert.ok(!JSON.stringify(s.body).toLowerCase().includes('pass'), 'no SMTP password in the answer');
+  const t = await call('ana', 'POST', '/admin/mail/test');
+  assert.equal(t.body.status, 'LOGGED');
+  assert.equal(t.body.to, 'ana@mobilise.test');
+  assert.equal((await call('priya', 'GET', '/admin/mail')).status, 403);
+
+  const body = { name: 'Sodexo', code: 'sodexo', admin: { name: 'Mo', email: 'mo@sodexo.test' } };
+  const first = await call('ana', 'POST', '/admin/tenants', body);
+  assert.equal(first.status, 201);
+  const again = await call('ana', 'POST', '/admin/tenants', body);
+  assert.equal(again.status, 409);
+  assert.deepEqual(again.body.existing, { id: first.body.tenant.id, name: 'Sodexo' });
+  const sameAdmin = await call('ana', 'POST', '/admin/tenants', { ...body, code: 'sodexo-2' });
+  assert.equal(sameAdmin.status, 409);
+  assert.match(sameAdmin.body.message, /mo@sodexo.test is already a user of Sodexo/);
+  assert.equal(sameAdmin.body.existing.id, first.body.tenant.id);
+});
