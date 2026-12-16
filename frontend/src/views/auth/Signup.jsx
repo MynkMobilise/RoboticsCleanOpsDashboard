@@ -6,8 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { AIcon, AuthShell, Field, FormError, Submit, isEmail } from '../../auth/AuthShell.jsx';
 
-const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
-const FLEET = ['1–5 robots', '6–20 robots', '21–50 robots', '50+ robots'];
+import { FLEET_SIZES as FLEET, slugify as slug } from '../../domain/tenancy.js';
 
 function strength(pw) {
   let s = 0;
@@ -56,7 +55,7 @@ export function Signup() {
         orgName: f.orgName.trim(), workspace: f.workspace, fleetSize: f.fleet || null,
         name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim() || null, password: f.password,
       });
-      nav('/login', { state: { workspace: tenant.id, notice: `Workspace “${tenant.name}” is ready. Sign in with the email and password you just set.` } });
+      nav('/login', { state: { email: f.email.trim().toLowerCase(), notice: `Workspace “${tenant.name}” is ready. Sign in with the email and password you just set.` } });
     } catch (e) {
       setFormErr(e.message);
       setBusy(false);
@@ -80,14 +79,14 @@ export function Signup() {
               value={f.orgName} error={errs.orgName}
               onChange={(e) => setF({ ...f, orgName: e.target.value, ...(wsTouched ? {} : { workspace: slug(e.target.value) }) })} />
             <Field id="workspace" label="Workspace ID" icon="key" placeholder="acme-facilities"
-              value={f.workspace} error={errs.workspace} hint="Your team enters this when signing in."
+              value={f.workspace} error={errs.workspace} hint="A unique ID for your organisation."
               onChange={(e) => { setWsTouched(true); setF({ ...f, workspace: slug(e.target.value) }); }} />
           </div>
           <div className="af">
             <div className="af-top"><span className="af-lbl">Fleet size <em>optional</em></span></div>
             <div className="auth-chips" role="radiogroup" aria-label="Fleet size">
-              {FLEET.map((x) => (
-                <button type="button" key={x} role="radio" aria-checked={f.fleet === x} className={f.fleet === x ? 'on' : ''} onClick={() => setF({ ...f, fleet: f.fleet === x ? '' : x })}>{x}</button>
+              {FLEET.map(([x, label]) => (
+                <button type="button" key={x} role="radio" aria-checked={f.fleet === x} className={f.fleet === x ? 'on' : ''} onClick={() => setF({ ...f, fleet: f.fleet === x ? '' : x })}>{label}</button>
               ))}
             </div>
           </div>

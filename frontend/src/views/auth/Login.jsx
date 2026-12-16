@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../auth/AuthContext.jsx';
+import { homeFor, useAuth } from '../../auth/AuthContext.jsx';
 import { authMode } from '../../auth/authApi.js';
 import { AIcon, AuthShell, Field, FormError, Submit, isEmail } from '../../auth/AuthShell.jsx';
 
@@ -11,7 +11,7 @@ export function Login({ role }) {
   const { loginTenant, loginAdmin } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
-  const [f, setF] = useState({ workspace: loc.state?.workspace || '', email: '', password: '', otp: '', remember: true });
+  const [f, setF] = useState({ email: loc.state?.email || '', password: '', remember: true });
   const [errs, setErrs] = useState({});
   const [formErr, setFormErr] = useState('');
   const [note, setNote] = useState(loc.state?.notice || '');
@@ -20,10 +20,8 @@ export function Login({ role }) {
 
   function validate() {
     const e = {};
-    if (!admin && !f.workspace.trim()) e.workspace = 'Enter your workspace ID.';
     if (!isEmail(f.email)) e.email = 'Enter a valid email address.';
     if (!f.password) e.password = 'Enter your password.';
-    if (admin && !/^\d{6}$/.test(f.otp)) e.otp = 'Enter the 6-digit code from your authenticator app.';
     setErrs(e);
     return !Object.keys(e).length;
   }
@@ -35,9 +33,8 @@ export function Login({ role }) {
     setBusy(true);
     try {
       const b = { email: f.email.trim().toLowerCase(), password: f.password, remember: f.remember };
-      if (admin) await loginAdmin({ ...b, otp: f.otp });
-      else await loginTenant({ ...b, workspace: f.workspace.trim().toLowerCase() });
-      nav(loc.state?.from || '/overview', { replace: true });
+      const s = await (admin ? loginAdmin(b) : loginTenant(b));
+      nav(loc.state?.from || homeFor(s), { replace: true });
     } catch (e) {
       setFormErr(e.message);
       setBusy(false);
@@ -61,19 +58,11 @@ export function Login({ role }) {
       <FormError msg={formErr} />
 
       <form onSubmit={submit} noValidate className="auth-form">
-        {!admin && (
-          <Field id="workspace" label="Workspace ID" icon="org" placeholder="e.g. acme-facilities" autoComplete="organization"
-            value={f.workspace} onChange={up('workspace')} error={errs.workspace} autoFocus={!f.workspace} />
-        )}
         <Field id="email" label={admin ? 'Staff email' : 'Email'} icon="mail" type="email" placeholder={admin ? "name@mobilise.co.in" : "you@company.com"} autoComplete="username"
-          value={f.email} onChange={up('email')} error={errs.email} autoFocus={admin || !!f.workspace} />
+          value={f.email} onChange={up('email')} error={errs.email} autoFocus={!f.email} />
         <Field id="password" label="Password" icon="lock" type="password" placeholder="••••••••" autoComplete="current-password"
           value={f.password} onChange={up('password')} error={errs.password}
-          right={<button type="button" className="auth-link" onClick={() => setNote(admin ? 'Super admin passwords are reset by the platform security team.' : 'Ask your organisation admin to reset your password. Self-service reset is coming soon.')}>Forgot password?</button>} />
-        {admin && (
-          <Field id="otp" label="Verification code" icon="key" inputMode="numeric" maxLength={6} placeholder="6-digit code" autoComplete="one-time-code"
-            value={f.otp} onChange={(e) => setF({ ...f, otp: e.target.value.replace(/\D/g, '') })} error={errs.otp} />
-        )}
+          right={<Link to="/forgot-password" state={{ email: f.email }} className="auth-link">Forgot password?</Link>} />
         <label className="auth-check"><input type="checkbox" checked={f.remember} onChange={up('remember')} /><span />Keep me signed in on this device</label>
         <Submit busy={busy}>{admin ? 'Sign in to console' : 'Sign in'}</Submit>
       </form>
@@ -84,7 +73,7 @@ export function Login({ role }) {
           : <>New to Robot Fleet Command? <Link to="/signup">Create a tenant account</Link></>}
       </footer>
       {authMode === 'mock' && (
-        <p className="auth-demo">Sample mode: {admin ? 'any staff email, an 8+ character password and any 6 digits work.' : <>try workspace <code>demo</code> with any email and an 8+ character password.</>}</p>
+        <p className="auth-demo">Sample mode: any email and a password of 8 or more characters work.</p>
       )}
     </AuthShell>
   );

@@ -54,25 +54,182 @@ Polled every 2 seconds while "Live" is on. Returns only what changed since the l
 ## Auth
 
 Login and signup pages call these (see `frontend/src/auth/authApi.js`). In mock mode they run in the browser instead.
-The backend should set an httpOnly session cookie on login; the frontend stores only the returned profile.
+Login creates a server-side session (`user_sessions` table) and sets the httpOnly cookie `cleanops_session` with a random token (only its hash is stored).
+The frontend stores only the returned profile and confirms it with `GET /api/auth/me` on page load. Any 401 from the API signs the user out in the UI.
+`remember: false` gives a browser-session cookie that also ends on the server after 12 hours; otherwise `SESSION_DAYS` (default 7).
+Logout ends the session on the server. A password change or deactivation ends all of that user's sessions; suspending a tenant blocks all its users at once.
 Errors return a non-2xx status with `{ "message": "…" }`, which the form shows as is.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/auth/tenant/login` | `{ workspace, email, password }` | session |
-| POST | `/api/auth/admin/login` | `{ email, password, otp }` (6-digit TOTP code) | session |
+| POST | `/api/auth/tenant/login` | `{ email, password, remember? }` (the backend finds the user's tenant from the email, so emails are unique across tenants) | session |
+| POST | `/api/auth/admin/login` | `{ email, password, remember? }` | session |
 | POST | `/api/auth/tenant/signup` | `{ orgName, workspace, fleetSize, name, email, phone, password }` | `{ tenant: { id, name } }` |
 | POST | `/api/auth/logout` | `{}` | `{}` |
+| GET | `/api/auth/me` | | session (401 if signed out) |
+| POST | `/api/auth/password/forgot` | `{ email }` | `{ message }`, same answer for unknown emails; emails a 1-hour reset link |
+| POST | `/api/auth/password/token` | `{ token }` | `{ purpose: INVITE\|RESET, name, email, tenant, role }` or 400 if invalid/expired/used |
+| POST | `/api/auth/password/set` | `{ token, password }` | `{ email, role }`; the link is then used up |
+
+Emailed links open `/set-password?token=…` in the frontend. Invited users have no password until they use their link, so sign-in tells them to use the invite.
 
 Session shape:
 
 ```jsonc
 { "role": "tenant" | "superadmin",
-  "user": { "name": "Priya Sharma", "email": "priya@acme.com" },
-  "tenant": { "id": "acme-facilities", "name": "Acme Facilities Pvt Ltd" } }   // null for superadmin
+  "user": { "id": 12, "name": "Priya Sharma", "email": "priya@acme.com", "role": "TENANT_ADMIN" },
+  "tenant": { "id": 3, "name": "Acme Facilities Pvt Ltd", "code": "acme-facilities" } }   // null for superadmin
 ```
 
-`workspace` is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if it is taken.
+All ids are integers (auto-increment primary keys); there are no UUIDs. `fleetSize` is one of `1-5`, `6-20`, `21-50`, `50+`.
+
+`workspace` (stored as `tenants.code`) is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if the workspace ID or the email is already in use.
+
+## Super admin: tenants and users
+
+Super admin session required (401 signed out, 403 for tenant users). Implemented in `backend/src/routes/adminTenants.js`;
+the frontend calls them from `frontend/src/admin/adminApi.js`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/admin/tenants?q=&status=ACTIVE\|SUSPENDED&page=1&pageSize=25` | | `{ tenants: Tenant[], page, pageSize, total, summary: { total, active, suspended, users } }` |
+| GET | `/api/admin/tenants/options` | | `{ tenants: [{ id, name, code, status }] }`, all tenants, for dropdowns |
+| DELETE | `/api/admin/tenants/:tenantId` | `{ confirmCode }` (the workspace ID) | `{ deleted }`; 409 while it still has robots. Deletes its users and sites |
+| POST | `/api/admin/tenants` | `{ name, code?, contactEmail?, contactPhone?, city?, address?, fleetSize?, admin: { name, email, phone?, sendInvite = true, password? } }` | `{ tenant, users, invite }` (201) |
+| GET | `/api/admin/tenants/:tenantId` | | `{ tenant, users }` |
+| PATCH | `/api/admin/tenants/:tenantId` | any of `name, code, contactEmail, contactPhone, city, address, fleetSize, status` | `{ tenant, users }` |
+| GET | `/api/admin/tenants/:tenantId/users` | | `{ users }` |
+| POST | `/api/admin/tenants/:tenantId/users` | `{ name, email, phone?, role: TENANT_ADMIN\|TENANT_USER, sendInvite = true, password? }` | `{ user, invite }` (201) |
+| PATCH | `/api/admin/tenants/:tenantId/users/:userId` | any of `name, email, phone, role, status: ACTIVE\|INACTIVE, password` | `{ user }` |
+| DELETE | `/api/admin/tenants/:tenantId/users/:userId` | | `{ deleted }`; 409 for the last active tenant admin |
+| POST | `/api/admin/tenants/:tenantId/users/:userId/email-link` | `{}` | `{ invite }`: invite link if the user has no password yet, else a reset link |
+| GET | `/api/admin/tenants/:tenantId/emails` | | `{ emails }`: last 50 emails to this tenant's users |
+
+- New users get in either by an emailed invite link (`sendInvite: true`, the default; they choose their own password) or by a temporary password the super admin shares (`sendInvite: false` + `password`). One of the two is required.
+- `invite` is `{ kind: INVITE|RESET, status: SENT|LOGGED|FAILED, error, url }`. `LOGGED` means no SMTP is configured, so the email was only written to the server log; the super admin can copy `url` and share it another way.
+- Creating a tenant creates its first user as `TENANT_ADMIN` in the same transaction. If `code` is left out it is made from the name.
+- A tenant always keeps at least one active `TENANT_ADMIN`: demoting or deactivating the last one returns 409.
+- Suspending a tenant (`status: SUSPENDED`) blocks sign-in and ends existing sessions for all its users.
+- Validation errors return 400 with `{ message, fields: { "admin.email": "…" } }`; a duplicate email or workspace ID returns 409.
+
+```jsonc
+// Tenant
+{ "id": 3, "name": "Acme Facilities Pvt Ltd", "code": "acme-facilities", "contactEmail": "priya@acme.com", "contactPhone": null,
+  "address": null, "city": "Pune", "fleetSize": "6-20", "status": "ACTIVE", "createdAt": "…", "updatedAt": "…",
+  "createdBy": { "id": 1, "name": "Platform Admin" }, "userCount": 4, "activeUserCount": 3,
+  "admins": [{ "id": 12, "name": "Priya Sharma", "email": "priya@acme.com", "status": "ACTIVE" }] }
+// User (password hash is never returned)
+{ "id": 12, "tenantId": 3, "name": "Priya Sharma", "email": "priya@acme.com", "phone": null, "role": "TENANT_ADMIN",
+  "status": "ACTIVE", "hasPassword": false, "lastLoginAt": null, "createdAt": "…", "updatedAt": "…" }   // hasPassword false = invite pending
+```
+
+## Robot master (super admin)
+
+Super admin session required. `backend/src/routes/adminRobots.js`, called from `frontend/src/admin/adminApi.js`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/admin/robots?q=&status=ACTIVE\|MAINTENANCE\|RETIRED&tenant=<id>\|none&page=1&pageSize=25` | | `{ robots: Robot[], page, pageSize, total, summary: { total, assigned, unassigned, maintenance, retired } }` |
+| POST | `/api/admin/robots` | `{ serialNo, name?, manufacturer?, model?, keenonDeviceId?, purchaseDate?, warrantyUntil?, notes?, tenantId? }` | `{ robot }` (201) |
+| POST | `/api/admin/robots/bulk` | `{ serialNos: [], manufacturer?, model?, purchaseDate?, warrantyUntil?, tenantId? }` | `{ robots }` (201); all or nothing |
+| GET | `/api/admin/robots/:robotId` | | `{ robot, history }` |
+| PATCH | `/api/admin/robots/:robotId` | any robot field, `status` | `{ robot }` |
+| DELETE | `/api/admin/robots/:robotId` | | `{ deleted }`; only robots in stock (409 otherwise) |
+| POST | `/api/admin/robots/assign` | `{ robotIds: [], tenantId: <id> \| null }` | `{ robots, changed }`; null takes robots back to stock |
+| GET | `/api/admin/tenants/:tenantId/robots` | | `{ robots, sites }` |
+
+- Serial numbers are stored upper case and are unique. Dates are `YYYY-MM-DD`. Defaults: Keenon, KLEENBOT C40.
+- Giving a robot to a tenant (or taking it back) clears its site. Retired robots cannot be given to a tenant.
+- Every change is recorded in `robot_assignments` (ASSIGNED_TENANT, UNASSIGNED_TENANT, MAPPED_SITE, UNMAPPED_SITE) with who did it.
+
+## Platform overview (super admin)
+
+`GET /api/admin/overview` (SUPER_ADMIN only) feeds the super admin home page at `/admin/overview`.
+
+```json
+{
+  "tenants": { "total": 6, "active": 6, "suspended": 0 },
+  "robots": { "total": 10, "assigned": 8, "inStock": 2, "unmapped": 5, "maintenance": 1, "retired": 0 },
+  "users": { "total": 7, "pendingInvites": 2 },
+  "sites": { "total": 2 },
+  "perTenant": [{ "id": 109, "name": "Acme Facilities", "code": "acme", "status": "ACTIVE", "robots": 5, "mapped": 3, "sites": 2, "users": 2 }],
+  "warrantyExpiring": [{ "id": 299, "serialNo": "C40-2412-009", "warrantyUntil": "2027-01-05", "tenant": null }],
+  "recentActivity": [{ "id": 1, "action": "MAPPED_SITE", "createdAt": "…", "robot": { "id": 293, "serialNo": "C40-2412-003" }, "tenant": { "id": 109, "name": "Acme Facilities" }, "site": { "id": 5, "name": "DLF Mall of India" }, "byUser": { "id": 238, "name": "Ravi Kumar" } }],
+  "newestTenants": [{ "id": 114, "name": "Orbit Tech Park", "code": "orbit", "status": "ACTIVE", "createdAt": "…" }]
+}
+```
+
+- `unmapped`: robots given to a tenant with no site. `inStock`: no tenant and not retired.
+- `perTenant` lists tenants that have robots, sites or users, most robots first.
+- `warrantyExpiring`: warranty ends within 60 days (or has ended), retired robots left out, up to 20.
+- `recentActivity`: the last 12 robot assignment events. Online/offline counts come with the Keenon API.
+
+## AMC/CMC contracts (super admin)
+
+A contract belongs to one tenant and covers some of that tenant's robots. `state` comes from the dates:
+`UPCOMING` (not started), `ACTIVE`, `EXPIRING` (ends within 60 days), `EXPIRED`. `daysLeft` is negative once it has ended.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/admin/contracts?q=&tenant=&type=AMC\|CMC&state=&page=&pageSize=` | Soonest end date first. `summary` {active, expiring, expired, upcoming, total} ignores the `state` filter. |
+| POST | `/api/admin/contracts` | `{ tenantId, type, contractNo, provider?, startDate, endDate, pmVisits?, pmVisitsDone?, value?, scope?, notes?, robotIds? }` → 201 `{ contract }` |
+| GET | `/api/admin/contracts/:id` | `{ contract }` with `robots` [{ id, serialNo, site, withTenant }] (`withTenant` false if the robot has since left the tenant) |
+| PATCH | `/api/admin/contracts/:id` | Any field except `tenantId`; `robotIds` replaces the covered robots. Changing `endDate` re-arms reminders. |
+| DELETE | `/api/admin/contracts/:id` | For contracts entered by mistake. |
+| GET | `/api/tenant/contracts` | The signed-in tenant's own contracts, read-only, without `value` and `notes`. |
+
+Rules: `endDate` after `startDate`; `pmVisitsDone` ≤ `pmVisits`; robots must belong to the tenant (400); a robot cannot be on two contracts with overlapping dates (409, message names the robot and contract); `contractNo` unique (409). A tenant with contracts cannot be deleted (409).
+
+`GET /api/admin/overview` also returns `contracts`: `{ active, expiredLast30Days, robotsWithoutContract, expiring: [contract…] }`.
+
+## Audit log
+
+Every change is recorded in `audit_logs` (who, what, when, from which IP; never passwords or tokens). Entries are never edited.
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/api/admin/audit?q=&tenant=<id>\|platform&entity=TENANT\|USER\|ROBOT\|SITE\|CONTRACT&action=&hideLogins=true&from=YYYY-MM-DD&to=YYYY-MM-DD&page=&pageSize=` | Super admins: everything |
+| GET | `/api/tenant/audit?…same filters except tenant` | Tenant admins: their own organisation only |
+
+Response: `{ entries: [{ id, createdAt, action, entityType, entityId, entityLabel, summary, details, ip, actor: { id, name, role }, tenant: { id, name } }], total, page, pageSize, actions: [{ action, count }] }`.
+`details` holds what changed, e.g. `{ "status": ["ACTIVE", "SUSPENDED"] }`. `actor.id` is null once that user is deleted; the name stays. `from`/`to` are India time days. Sign-ins and sign-outs are hidden unless `hideLogins=false` or `action=LOGIN`.
+
+Actions: LOGIN, LOGIN_FAILED, LOGOUT, INVITE_ACCEPTED, PASSWORD_RESET, TENANT_SIGNED_UP, TENANT_CREATED/UPDATED/SUSPENDED/REACTIVATED/DELETED, USER_ADDED/UPDATED/ROLE_CHANGED/PASSWORD_SET/ACTIVATED/DEACTIVATED/LINK_SENT/DELETED, ROBOT_ADDED, ROBOTS_ADDED, ROBOT_UPDATED, ROBOT_STATUS_CHANGED, ROBOTS_ASSIGNED/UNASSIGNED, ROBOT_DELETED, SITE_ADDED/UPDATED/DELETED, ROBOTS_MAPPED/UNMAPPED, CONTRACT_ADDED/UPDATED/DELETED, CONTRACT_REMINDER_SENT.
+
+## Super admin users
+
+Super admins (Mobilise staff) manage each other. `tenantId` is always null for them; they sign in at `/admin/login`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/admin/users` | `{ users: [{ id, name, email, phone, role, status, hasPassword, lastLoginAt }], meId }` |
+| POST | `/api/admin/users` | `{ name, email, phone?, sendInvite = true, password? }` → 201 `{ user, invite }`. Invite email is worded for super admins. |
+| PATCH | `/api/admin/users/:id` | `{ name?, email?, phone?, status?, password? }`. A new password or deactivation signs them out everywhere. |
+| POST | `/api/admin/users/:id/email-link` | Invite (no password yet) or reset link → `{ invite }` |
+| DELETE | `/api/admin/users/:id` | Records they created stay (created-by becomes empty); the audit log keeps their name. |
+
+Rules (409): you cannot deactivate or remove yourself; at least one active super admin must remain. Tenant users are not reachable here (404). Every change is audit-logged (SUPER_ADMIN_ADDED, SUPER_ADMIN_REMOVED, USER_DEACTIVATED, …).
+
+## Sites and robots (tenant)
+
+Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` can write (403 otherwise). `backend/src/routes/tenantSetup.js`, called from `frontend/src/tenant/tenantApi.js`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/tenant/sites` | | `{ sites }` with `robotCount` |
+| POST | `/api/tenant/sites` | `{ name, code?, address?, city?, floors?, contactName?, contactPhone?, status? }` | `{ site }` (201); names unique per tenant |
+| PATCH | `/api/tenant/sites/:siteId` | any site field | `{ site }` |
+| DELETE | `/api/tenant/sites/:siteId` | | `{ deleted }`; only sites with no robots |
+| GET | `/api/tenant/robots` | | `{ robots }`: only this tenant's robots |
+| POST | `/api/tenant/robots/map` | `{ robotIds: [], siteId: <id> \| null }` | `{ robots, changed }` |
+
+```jsonc
+// Robot
+{ "id": 7, "serialNo": "C40-2412-101", "name": null, "manufacturer": "Keenon", "model": "KLEENBOT C40", "keenonDeviceId": null,
+  "purchaseDate": "2026-12-01", "warrantyUntil": "2027-11-30", "notes": null, "status": "ACTIVE",
+  "tenantId": 3, "tenant": { "id": 3, "name": "Skyline Malls", "code": "skyline-malls" }, "siteId": 2, "site": { "id": 2, "name": "Skyline Mall Noida" },
+  "assignedAt": "…", "createdAt": "…", "updatedAt": "…" }
+```
 
 ## Open items (from the BRD)
 

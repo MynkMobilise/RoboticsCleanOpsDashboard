@@ -1,9 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
 import { DashboardProvider, useDash } from './state/DashboardContext.jsx';
-import { RequireAuth, useAuth } from './auth/AuthContext.jsx';
+import { RequireAuth, homeFor, useAuth } from './auth/AuthContext.jsx';
 import { Login } from './views/auth/Login.jsx';
 import { Signup } from './views/auth/Signup.jsx';
+import { ForgotPassword } from './views/auth/ForgotPassword.jsx';
+import { SetPassword } from './views/auth/SetPassword.jsx';
 import { Overview } from './views/Overview.jsx';
 import { LiveMap } from './views/LiveMap.jsx';
 import { Fleet } from './views/Fleet.jsx';
@@ -11,12 +13,23 @@ import { Sites } from './views/Sites.jsx';
 import * as R from './views/reports.jsx';
 import { Components, Water, Contracts } from './views/maintenance.jsx';
 import { DataMap } from './views/DataMap.jsx';
+import { AdminLayout } from './admin/AdminLayout.jsx';
+import { TenantList } from './views/admin/TenantList.jsx';
+import { TenantNew } from './views/admin/TenantNew.jsx';
+import { TenantDetail } from './views/admin/TenantDetail.jsx';
+import { RobotMaster } from './views/admin/RobotMaster.jsx';
+import { Overview as AdminOverview } from './views/admin/Overview.jsx';
+import { Contracts as AdminContracts } from './views/admin/Contracts.jsx';
+import { AuditLog } from './views/admin/AuditLog.jsx';
+import { SuperAdmins } from './views/admin/SuperAdmins.jsx';
+import { ActivityLog } from './views/setup/ActivityLog.jsx';
+import { SitesRobots } from './views/setup/SitesRobots.jsx';
 
 const ROUTES = {
   overview: Overview, 'live-map': LiveMap, fleet: Fleet, sites: Sites,
   'rep-utilization': R.Utilization, 'rep-cleaning': R.Cleaning, 'rep-tasks': R.Tasks, 'rep-battery': R.Battery, 'rep-uptime': R.Uptime,
   'rep-faults': R.Faults, 'rep-coverage': R.Coverage, 'rep-robots': R.Robots, 'rep-schedule': R.Schedule,
-  components: Components, water: Water, contracts: Contracts, 'data-map': DataMap,
+  components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots, activity: ActivityLog,
 };
 
 /** The fleet dashboard. Only mounted once signed in, so fleet data is not loaded for visitors. */
@@ -37,7 +50,13 @@ function Dashboard() {
 /** Signed-in users skip the auth pages. */
 function GuestOnly({ children }) {
   const { session } = useAuth();
-  return session ? <Navigate to="/overview" replace /> : children;
+  return session ? <Navigate to={homeFor(session)} replace /> : children;
+}
+
+/** Super admin console only; tenants are sent to their dashboard. */
+function SuperAdminOnly({ children }) {
+  const { session } = useAuth();
+  return session.role === 'superadmin' ? children : <Navigate to={homeFor(session)} replace />;
 }
 
 export default function App() {
@@ -46,6 +65,20 @@ export default function App() {
       <Route path="/login" element={<GuestOnly><Login role="tenant" /></GuestOnly>} />
       <Route path="/admin/login" element={<GuestOnly><Login role="superadmin" /></GuestOnly>} />
       <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/set-password" element={<SetPassword />} />
+      <Route path="/admin" element={<RequireAuth><SuperAdminOnly><AdminLayout /></SuperAdminOnly></RequireAuth>}>
+        <Route index element={<Navigate to="overview" replace />} />
+        <Route path="overview" element={<AdminOverview />} />
+        <Route path="tenants" element={<TenantList />} />
+        <Route path="tenants/new" element={<TenantNew />} />
+        <Route path="tenants/:tenantId" element={<TenantDetail />} />
+        <Route path="robots" element={<RobotMaster />} />
+        <Route path="contracts" element={<AdminContracts />} />
+        <Route path="audit" element={<AuditLog />} />
+        <Route path="users" element={<SuperAdmins />} />
+        <Route path="*" element={<Navigate to="overview" replace />} />
+      </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
     </Routes>
   );

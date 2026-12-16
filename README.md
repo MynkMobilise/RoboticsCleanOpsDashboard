@@ -5,7 +5,7 @@ Fleet operations dashboard for Keenon KLEENBOT C40 cleaning robots across severa
 | Folder | What it is | Status |
 | --- | --- | --- |
 | `frontend/` | React 18 + Vite web app (all 17 screens from the prototype) | Built, runs on sample data |
-| `backend/` | Node.js + Express API, MySQL via Prisma | Planned |
+| `backend/` | Node.js + Express API, MySQL via Prisma | Auth + super admin tenants/users built; fleet APIs planned |
 | `docs/` | API contract between the two | Draft |
 
 ## Run the frontend
@@ -23,6 +23,22 @@ simulated live feed moves robots every 2 seconds. No backend is needed.
 To point it at the Express backend later, copy `frontend/.env.example` to `frontend/.env` and set
 `VITE_API_MODE=http`. The dev server proxies `/api` to `VITE_API_PROXY` (default `http://localhost:4000`).
 The endpoints the frontend expects are in [docs/api-contract.md](docs/api-contract.md).
+
+## Run the backend
+
+See [backend/README.md](backend/README.md): MySQL, `npm run db:migrate`, `npm run db:seed` (creates the first super admin), `npm run dev`.
+Then run the frontend against it with `cd frontend && npm run dev:api` (uses `frontend/.env.api`) and sign in at
+http://localhost:5173/admin/login with the `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` from `backend/.env`.
+Fleet screens stay on sample data in this mode until the backend has `/api/fleet`.
+
+## Super admin console
+
+`/admin/tenants` (super admins only): list tenants, add a tenant together with its tenant admin,
+and manage each tenant's users (invite by email, make admin, deactivate, reset password, suspend tenant).
+`/admin/robots` is the robot master: add robots by serial number (one or many) and give them to tenants.
+Tenant admins then add their sites and map robots to sites under **Setup → Sites & robots** (`/my-sites`).
+In mock mode it runs on a browser store seeded with one demo tenant, 2 sites and 8 robots; sign in at `/admin/login` with any email,
+or at `/login` as `manager@demo.test` (demo tenant admin) with any 8+ character password.
 
 ## Scope assumptions
 

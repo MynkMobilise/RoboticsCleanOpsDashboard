@@ -7,7 +7,9 @@ import { generateFleet } from '../mock/generateFleet.js';
 import { simulateTick } from '../mock/simulator.js';
 import { hydrate, applyLive } from '../domain/hydrate.js';
 
-const MODE = import.meta.env.VITE_API_MODE || 'mock';
+// Fleet data can stay on sample data while sign-in, tenants and robots use the real API,
+// because the backend has no Keenon fleet endpoints yet. VITE_FLEET_MODE overrides VITE_API_MODE for fleet data only.
+const MODE = import.meta.env.VITE_FLEET_MODE || import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
 
 async function get(path) {

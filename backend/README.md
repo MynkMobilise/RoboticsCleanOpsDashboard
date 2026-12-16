@@ -1,7 +1,63 @@
-# Backend (planned)
+# Backend
 
-Node.js + Express API with MySQL and Prisma (schema and migrations).
+Node.js (20.6+) + Express 5 API with MySQL and Prisma 6 (schema + migrations).
 
-It will pull data from the Keenon API, store history in MySQL and serve the frontend.
-The frontend already calls it through `frontend/src/api/client.js` when `VITE_API_MODE=http`;
-the response shapes it expects are in [../docs/api-contract.md](../docs/api-contract.md).
+Built so far: sign-in (session cookie), tenant self-signup, super admin APIs for tenants and their users, invite and password emails, the robot master, and tenant sites with robot-to-site mapping
+(see [../docs/api-contract.md](../docs/api-contract.md)). Fleet data from the Keenon API is still to come.
+
+## Data model (`prisma/schema.prisma`)
+
+| Table | Key columns |
+|---|---|
+| `tenants` | `id` INT AUTO_INCREMENT, `name`, `code` (workspace ID, unique), contact fields, `fleet_size`, `status` ACTIVE/SUSPENDED, `created_by_id` INT → users |
+| `users` | `id` INT AUTO_INCREMENT, `tenant_id` INT → tenants (NULL for super admins), `email` (unique across tenants), `password_hash` (bcrypt), `role` SUPER_ADMIN/TENANT_ADMIN/TENANT_USER, `status` ACTIVE/INACTIVE, `last_login_at` |
+
+| `user_sessions` | `id` INT, `user_id` INT → users, `token_hash` (SHA-256 of the cookie token), `expires_at`, `revoked_at`, `last_seen_at`, `ip`, `user_agent` |
+| `user_tokens` | `id` INT, `user_id` INT → users, `purpose` INVITE/RESET, `token_hash` (SHA-256, the raw token is only in the email), `expires_at`, `used_at` |
+| `email_logs` | `id` INT, `user_id` INT → users, `tenant_id` INT → tenants, `to_email`, `template`, `subject`, `status` SENT/FAILED/LOGGED, `error` |
+
+| `sites` | `id` INT, `tenant_id` INT → tenants, `name` (unique per tenant), address, city, floors, contact, `status` |
+| `robots` | `id` INT, `serial_no` (unique), manufacturer, model, `keenon_device_id` (unique, for the Keenon API later), purchase/warranty dates, `status` ACTIVE/MAINTENANCE/RETIRED, `tenant_id` INT → tenants, `site_id` INT → sites, `assigned_at` |
+| `robot_assignments` | `id` INT, `robot_id` INT → robots, `action`, `tenant_id` INT, `site_id` INT, `by_user_id` INT → users: history of every assignment |
+| `contracts` | `id` INT, `tenant_id` INT → tenants, `type` AMC/CMC, `contract_no` (unique), provider, `start_date`, `end_date`, `pm_visits`, `pm_visits_done`, `value`, scope, notes, `alerted_at_days` (last reminder sent), `created_by_id` INT → users |
+| `audit_logs` | `id` INT, `actor_id` INT → users (+ name/role copies), `tenant_id` INT → tenants, `action`, `entity_type`, `entity_id`, `entity_label`, `summary`, `details` JSON, `ip`, `created_at`: who did what, and when |
+| `contract_robots` | `id` INT, `contract_id` INT → contracts, `robot_id` INT → robots (unique pair): robots a contract covers |
+
+All primary keys are auto-increment integers and all foreign keys are integers. No UUIDs.
+
+## Run it
+
+```bash
+cd backend
+npm install
+cp .env.example .env          # set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME and the SUPERADMIN_* values
+npm run db:migrate            # creates the tables (prisma migrate dev); use db:deploy on servers
+npm run db:seed               # creates the first super admin from SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD
+npm run dev                   # http://localhost:4000
+```
+
+Then start the frontend with `npm run dev:api` in `frontend/` (it proxies `/api` to port 4000; fleet data stays on sample data until the Keenon endpoints exist) and sign in at
+`http://localhost:5173/admin/login`.
+
+## Database settings
+
+The connection is set with separate keys in `.env` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`); there is no `DATABASE_URL`.
+`src/db.js` builds the connection from them at startup, and the `db:*` npm scripts run Prisma through `scripts/prisma.js`, which does the same.
+Run Prisma commands through `npm run prisma -- <command>` (for example `npm run prisma -- migrate status`) rather than `npx prisma`.
+
+## Email
+
+Invites, password reset links, welcome and "password changed" emails go out through SMTP, so any provider works:
+Microsoft 365 (`smtp.office365.com:587`), Google Workspace (`smtp.gmail.com:587` with an app password), Zoho, Amazon SES SMTP or SendGrid SMTP.
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` and `APP_URL` (the frontend's public URL, used in links) in `.env`.
+With no `SMTP_HOST`, emails are printed to the server log instead and marked `LOGGED`; the super admin console then shows the link to share by hand.
+The server checks the SMTP login at startup and logs the result. Every email is recorded in `email_logs`.
+
+**Contract expiry reminders.** The server checks AMC/CMC end dates at startup and then every `CONTRACT_ALERT_HOURS` (default 6; `0` turns it off).
+Each contract gets one reminder 60, 30 and 7 days before its end date and one on the day it ends, sent to every active super admin and to the tenant's active admins.
+Changing a contract's end date re-arms the reminders. If several API servers run, only one sends each reminder.
+
+## Tests
+
+`ALLOW_TEST_DB_WIPE=1 npm test` runs the API tests in `test/` against the database in `DB_NAME`.
+**They wipe the `users` and `tenants` tables**, so use a throwaway database (without the flag they refuse to run).

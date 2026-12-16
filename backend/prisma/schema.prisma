@@ -1,0 +1,324 @@
+// Robotics CleanOps Dashboard: database schema (MySQL).
+// Rule: every primary key is an auto-increment INT, every foreign key is an INT. No UUIDs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  // Not kept in .env: scripts/prisma.js and src/db.js build it from DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME.
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// SUPER_ADMIN: Mobilise staff, no tenant. TENANT_ADMIN / TENANT_USER: belong to one tenant.
+enum UserRole {
+  SUPER_ADMIN
+  TENANT_ADMIN
+  TENANT_USER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// A customer organisation that runs a robot fleet.
+model Tenant {
+  id           Int          @id @default(autoincrement())
+  name         String       @db.VarChar(150)
+  /// Workspace ID: unique, URL-safe (lowercase letters, digits, dashes).
+  code         String       @unique @db.VarChar(32)
+  contactEmail String?      @map("contact_email") @db.VarChar(191)
+  contactPhone String?      @map("contact_phone") @db.VarChar(20)
+  address      String?      @db.VarChar(255)
+  city         String?      @db.VarChar(100)
+  fleetSize    String?      @map("fleet_size") @db.VarChar(20)
+  status       TenantStatus @default(ACTIVE)
+  createdById  Int?         @map("created_by_id")
+  createdBy    User?        @relation("TenantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  users       User[]            @relation("TenantUsers")
+  emails      EmailLog[]
+  sites       Site[]
+  robots      Robot[]
+  robotEvents RobotAssignment[]
+  contracts   Contract[]
+  auditLogs   AuditLog[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+/// Everyone who can sign in. Emails are unique across all tenants, so login needs only email + password.
+model User {
+  id           Int        @id @default(autoincrement())
+  tenantId     Int?       @map("tenant_id")
+  tenant       Tenant?    @relation("TenantUsers", fields: [tenantId], references: [id], onDelete: Restrict)
+  name         String     @db.VarChar(120)
+  email        String     @unique @db.VarChar(191)
+  phone        String?    @db.VarChar(20)
+  /// NULL until an invited user sets a password through the emailed link.
+  passwordHash String?    @map("password_hash") @db.VarChar(100)
+  role         UserRole   @default(TENANT_USER)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  tenantsCreated Tenant[]          @relation("TenantCreatedBy")
+  tokens         UserToken[]
+  emails         EmailLog[]
+  sitesCreated   Site[]            @relation("SiteCreatedBy")
+  robotsCreated  Robot[]           @relation("RobotCreatedBy")
+  robotEvents    RobotAssignment[]
+  sessions       UserSession[]
+  contractsCreated Contract[]    @relation("ContractCreatedBy")
+  auditLogs        AuditLog[]    @relation("AuditActor")
+
+  @@index([tenantId, role])
+  @@map("users")
+}
+
+enum TokenPurpose {
+  INVITE
+  RESET
+}
+
+/// One-time links emailed to users: INVITE (set first password) and RESET (forgot password).
+/// Only a SHA-256 hash of the token is stored.
+model UserToken {
+  id        Int          @id @default(autoincrement())
+  userId    Int          @map("user_id")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   TokenPurpose
+  tokenHash String       @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime     @map("expires_at")
+  usedAt    DateTime?    @map("used_at")
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  @@index([userId, purpose])
+  @@map("user_tokens")
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+  /// Written to the server log instead of sent (no SMTP configured).
+  LOGGED
+}
+
+/// Every email the platform sends, for support and auditing.
+model EmailLog {
+  id        Int         @id @default(autoincrement())
+  userId    Int?        @map("user_id")
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenantId  Int?        @map("tenant_id")
+  tenant    Tenant?     @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  toEmail   String      @map("to_email") @db.VarChar(191)
+  template  String      @db.VarChar(40)
+  subject   String      @db.VarChar(200)
+  status    EmailStatus
+  error     String?     @db.VarChar(500)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([tenantId])
+  @@index([createdAt])
+  @@map("email_logs")
+}
+
+enum SiteStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// A building or campus of a tenant where robots work. Managed by the tenant admin.
+model Site {
+  id           Int        @id @default(autoincrement())
+  tenantId     Int        @map("tenant_id")
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name         String     @db.VarChar(120)
+  code         String?    @db.VarChar(32)
+  address      String?    @db.VarChar(255)
+  city         String?    @db.VarChar(100)
+  floors       Int?
+  contactName  String?    @map("contact_name") @db.VarChar(120)
+  contactPhone String?    @map("contact_phone") @db.VarChar(20)
+  status       SiteStatus @default(ACTIVE)
+  createdById  Int?       @map("created_by_id")
+  createdBy    User?      @relation("SiteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  robots      Robot[]
+  robotEvents RobotAssignment[]
+
+  @@unique([tenantId, name])
+  @@map("sites")
+}
+
+enum RobotStatus {
+  ACTIVE
+  MAINTENANCE
+  RETIRED
+}
+
+/// Robot master: every physical robot. The super admin assigns it to a tenant; the tenant admin maps it to a site.
+model Robot {
+  id             Int         @id @default(autoincrement())
+  serialNo       String      @unique @map("serial_no") @db.VarChar(64)
+  name           String?     @db.VarChar(120)
+  manufacturer   String      @default("Keenon") @db.VarChar(60)
+  model          String      @default("KLEENBOT C40") @db.VarChar(60)
+  /// Device ID in the Keenon cloud API, used later to pull live data.
+  keenonDeviceId String?     @unique @map("keenon_device_id") @db.VarChar(64)
+  purchaseDate   DateTime?   @map("purchase_date") @db.Date
+  warrantyUntil  DateTime?   @map("warranty_until") @db.Date
+  notes          String?     @db.VarChar(500)
+  status         RobotStatus @default(ACTIVE)
+  tenantId       Int?        @map("tenant_id")
+  tenant         Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  siteId         Int?        @map("site_id")
+  site           Site?       @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  assignedAt     DateTime?   @map("assigned_at")
+  createdById    Int?        @map("created_by_id")
+  createdBy      User?       @relation("RobotCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  events    RobotAssignment[]
+  contracts ContractRobot[]
+
+  @@index([tenantId])
+  @@index([siteId])
+  @@map("robots")
+}
+
+enum RobotAction {
+  ASSIGNED_TENANT
+  UNASSIGNED_TENANT
+  MAPPED_SITE
+  UNMAPPED_SITE
+}
+
+/// History of who gave which robot to which tenant and site, and when.
+model RobotAssignment {
+  id        Int         @id @default(autoincrement())
+  robotId   Int         @map("robot_id")
+  robot     Robot       @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  action    RobotAction
+  tenantId  Int?        @map("tenant_id")
+  tenant    Tenant?     @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  siteId    Int?        @map("site_id")
+  site      Site?       @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  byUserId  Int?        @map("by_user_id")
+  byUser    User?       @relation(fields: [byUserId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([robotId])
+  @@map("robot_assignments")
+}
+
+/// Signed-in browser sessions. The cookie holds a random token; only its SHA-256 hash is stored,
+/// so signing out (or a password change) ends the session on the server too.
+model UserSession {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  ip         String?   @db.VarChar(45)
+  userAgent  String?   @map("user_agent") @db.VarChar(255)
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+enum ContractType {
+  AMC
+  CMC
+}
+
+/// AMC (annual maintenance) or CMC (comprehensive maintenance) contract between Mobilise and a tenant,
+/// covering some of the tenant's robots. Status (active, expiring, expired) is worked out from the dates.
+model Contract {
+  id              Int          @id @default(autoincrement())
+  tenantId        Int          @map("tenant_id")
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  type            ContractType
+  contractNo      String       @unique @map("contract_no") @db.VarChar(64)
+  provider        String?      @db.VarChar(150)
+  startDate       DateTime     @map("start_date") @db.Date
+  endDate         DateTime     @map("end_date") @db.Date
+  /// Preventive maintenance visits promised per contract term, and how many are done.
+  pmVisits        Int          @default(4) @map("pm_visits")
+  pmVisitsDone    Int          @default(0) @map("pm_visits_done")
+  value           Decimal?     @db.Decimal(12, 2)
+  scope           String?      @db.VarChar(1000)
+  notes           String?      @db.VarChar(500)
+  /// Smallest reminder (in days before expiry: 60, 30, 7, 0) already emailed, so each goes out once.
+  alertedAt       Int?         @map("alerted_at_days")
+  createdById     Int?         @map("created_by_id")
+  createdBy       User?        @relation("ContractCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  robots ContractRobot[]
+
+  @@index([tenantId])
+  @@index([endDate])
+  @@map("contracts")
+}
+
+/// Robots covered by a contract.
+model ContractRobot {
+  id         Int      @id @default(autoincrement())
+  contractId Int      @map("contract_id")
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  robotId    Int      @map("robot_id")
+  robot      Robot    @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([contractId, robotId])
+  @@index([robotId])
+  @@map("contract_robots")
+}
+
+/// Who did what, and when: one row per change (and per sign-in). Rows are never edited.
+/// actor_name/actor_role and entity_label are copies, so the row still reads right after the user or record is deleted.
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  actorId     Int?     @map("actor_id")
+  actor       User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorName   String?  @map("actor_name") @db.VarChar(120)
+  actorRole   String?  @map("actor_role") @db.VarChar(20)
+  /// The tenant the change belongs to (NULL for platform-level changes).
+  tenantId    Int?     @map("tenant_id")
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  action      String   @db.VarChar(40)
+  entityType  String   @map("entity_type") @db.VarChar(20)
+  entityId    Int?     @map("entity_id")
+  entityLabel String?  @map("entity_label") @db.VarChar(150)
+  summary     String   @db.VarChar(300)
+  /// What changed, e.g. { "status": ["ACTIVE", "SUSPENDED"] }. Never holds passwords or tokens.
+  details     Json?
+  ip          String?  @db.VarChar(45)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([action])
+  @@map("audit_logs")
+}
