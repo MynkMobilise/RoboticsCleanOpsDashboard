@@ -52,7 +52,8 @@ export function Modal({ title, sub, onClose, children, wide }) {
           <div><h3 id="amodal-t">{title}</h3>{sub ? <p>{sub}</p> : null}</div>
           <button className="amodal-x" onClick={onClose} aria-label="Close">×</button>
         </header>
-        {children}
+        {/* Only the body scrolls, so the card's corner marks stay on the frame and no scrollbar shows. */}
+        <div className="amodal-body">{children}</div>
       </div>
     </div>,
     document.body,

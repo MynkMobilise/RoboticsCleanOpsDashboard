@@ -50,10 +50,12 @@
 .amodal-bg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(0,20,50,.5);animation:dimin .14s ease-out}
 /* Fade only the backdrop colour: an opacity fade would also make the dialog inside it see-through. */
 @keyframes dimin{from{background-color:rgba(0,20,50,0)}}
-.amodal{width:100%;max-width:440px;max-height:calc(100vh - 40px);overflow:auto;padding:20px 22px;gap:14px;background:#fff;animation:pop .16s ease-out}
+.amodal{width:100%;max-width:440px;max-height:calc(100vh - 40px);overflow:hidden;padding:20px 22px;gap:14px;background:#fff;animation:pop .16s ease-out}
 @keyframes pop{from{transform:translateY(6px) scale(.985)}}
 @media (prefers-reduced-motion:reduce){.amodal-bg,.amodal{animation:none}}
 .amodal.wide{max-width:640px}
+.amodal-body{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-x:hidden;overflow-y:auto;margin:0 -6px;padding:2px 6px;scrollbar-width:none}
+.amodal-body::-webkit-scrollbar{display:none}
 .amodal-x{border:0;background:none;font-size:24px;line-height:1;color:var(--muted);padding:0 4px;cursor:pointer}.amodal-x:hover{color:var(--navy)}
 @keyframes fadein{from{opacity:0}}
 
