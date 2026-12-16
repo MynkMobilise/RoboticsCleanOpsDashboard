@@ -45,7 +45,7 @@ h1,h2,h3{font-family:var(--disp);margin:0;text-wrap:balance;letter-spacing:.01em
 .menu{display:none;border:1px solid var(--line);background:rgba(8,30,70,.8);border-radius:9px;padding:6px 10px;font-weight:700;color:#fff}
 .sample{background:rgba(255,181,71,.12);color:#FFD08A;border:1px solid rgba(255,181,71,.4);border-radius:99px;padding:4px 10px;font-size:11.5px;font-weight:600}
 .view{padding:20px 24px 40px;display:flex;flex-direction:column;gap:16px;max-width:1540px}
-.view>*{animation:rise .45s cubic-bezier(.2,.7,.2,1) both}.view>*:nth-child(2){animation-delay:.05s}.view>*:nth-child(3){animation-delay:.1s}.view>*:nth-child(4){animation-delay:.15s}.view>*:nth-child(n+5){animation-delay:.2s}
+.view>*{animation:rise .45s cubic-bezier(.2,.7,.2,1) backwards}.view>*:nth-child(2){animation-delay:.05s}.view>*:nth-child(3){animation-delay:.1s}.view>*:nth-child(4){animation-delay:.15s}.view>*:nth-child(n+5){animation-delay:.2s}
 
 .card{position:relative;background:linear-gradient(180deg,rgba(10,36,84,.74),var(--card));border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;display:flex;flex-direction:column;gap:12px;box-shadow:0 18px 40px -26px #000,inset 0 1px 0 rgba(160,210,255,.08)}
 .card::before,.card::after{content:"";position:absolute;width:16px;height:16px;border:2px solid var(--glow);opacity:.75;pointer-events:none}

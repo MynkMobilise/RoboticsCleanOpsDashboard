@@ -31,7 +31,11 @@ export function SelectField({ id, label, value, onChange, options, error }) {
   );
 }
 
-/** Centered dialog. Closes on Escape or a click on the backdrop. */
+/**
+ * Centered dialog. Closes on Escape or a click on the backdrop.
+ * Rendered into <body> through a portal: inside a card (which may carry a transform from its entry animation)
+ * a position:fixed dialog would be placed and clipped relative to that card instead of the window.
+ */
 export function Modal({ title, sub, onClose, children, wide }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -41,7 +45,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
     addEventListener('keydown', key);
     return () => { removeEventListener('keydown', key); prev?.focus?.(); };
   }, [onClose]);
-  return (
+  return createPortal(
     <div className="amodal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={'amodal card' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-labelledby="amodal-t" ref={ref}>
         <header>
@@ -50,7 +54,8 @@ export function Modal({ title, sub, onClose, children, wide }) {
         </header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
