@@ -33,7 +33,7 @@ npm run db:seed               # creates the first super admin from SUPERADMIN_EM
 npm run dev                   # http://localhost:4000
 ```
 
-Then start the frontend with `npm run dev:api` in `frontend/` (fleet data stays on sample data until the Keenon endpoints exist) (it proxies `/api` to port 4000) and sign in at
+Then start the frontend with `npm run dev:api` in `frontend/` (it proxies `/api` to port 4000; fleet data stays on sample data until the Keenon endpoints exist) and sign in at
 `http://localhost:5173/admin/login`.
 
 ## Database settings
