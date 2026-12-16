@@ -2,7 +2,7 @@
 
 import { Router } from 'express';
 import { prisma } from '../db.js';
-import { checkPassword, clearSessionCookie, hashPassword, requireUser, sessionView, setSessionCookie } from '../auth.js';
+import { checkPassword, endAllSessions, endSession, hashPassword, requireUser, sessionView, startSession } from '../auth.js';
 import { conflict, forbidden, unauthorized } from '../lib/http.js';
 import { forgotBody, loginBody, setPasswordBody, signupBody, tokenBody } from '../lib/schemas.js';
 import { config } from '../config.js';
@@ -28,7 +28,7 @@ async function login(req, res, { superAdmin }) {
   if (user.tenant && user.tenant.status !== 'ACTIVE') throw forbidden('Your organisation’s access is suspended. Contact Mobilise support.');
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-  setSessionCookie(res, user, req.body.remember !== false);
+  await startSession(req, res, user, req.body.remember !== false);
   res.json(sessionView(user));
 }
 
@@ -50,7 +50,7 @@ authRouter.post('/tenant/signup', async (req, res) => {
   res.status(201).json({ tenant: { id: tenant.id, name: tenant.name, code: tenant.code } });
 });
 
-authRouter.post('/logout', (req, res) => { clearSessionCookie(res); res.json({}); });
+authRouter.post('/logout', async (req, res) => { await endSession(req, res); res.json({}); });
 
 authRouter.get('/me', requireUser, (req, res) => res.json(sessionView(req.user)));
 
@@ -89,6 +89,7 @@ authRouter.post('/password/set', async (req, res) => {
   await prisma.$transaction([
     prisma.user.update({ where: { id: t.userId }, data: { passwordHash: await hashPassword(password) } }),
     prisma.userToken.updateMany({ where: { userId: t.userId, usedAt: null }, data: { usedAt: new Date() } }),
+    endAllSessions(t.userId),
   ]);
   if (hadPassword) await sendMail({ to: t.user.email, ...passwordChangedEmail({ name: t.user.name }), template: 'password-changed', userId: t.userId, tenantId: t.user.tenantId });
   res.json({ email: t.user.email, role: t.user.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant' });

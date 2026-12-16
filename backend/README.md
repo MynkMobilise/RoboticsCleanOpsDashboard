@@ -12,6 +12,7 @@ Built so far: sign-in (session cookie), tenant self-signup, super admin APIs for
 | `tenants` | `id` INT AUTO_INCREMENT, `name`, `code` (workspace ID, unique), contact fields, `fleet_size`, `status` ACTIVE/SUSPENDED, `created_by_id` INT → users |
 | `users` | `id` INT AUTO_INCREMENT, `tenant_id` INT → tenants (NULL for super admins), `email` (unique across tenants), `password_hash` (bcrypt), `role` SUPER_ADMIN/TENANT_ADMIN/TENANT_USER, `status` ACTIVE/INACTIVE, `last_login_at` |
 
+| `user_sessions` | `id` INT, `user_id` INT → users, `token_hash` (SHA-256 of the cookie token), `expires_at`, `revoked_at`, `last_seen_at`, `ip`, `user_agent` |
 | `user_tokens` | `id` INT, `user_id` INT → users, `purpose` INVITE/RESET, `token_hash` (SHA-256, the raw token is only in the email), `expires_at`, `used_at` |
 | `email_logs` | `id` INT, `user_id` INT → users, `tenant_id` INT → tenants, `to_email`, `template`, `subject`, `status` SENT/FAILED/LOGGED, `error` |
 
@@ -26,13 +27,13 @@ All primary keys are auto-increment integers and all foreign keys are integers. 
 ```bash
 cd backend
 npm install
-cp .env.example .env          # set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, JWT_SECRET and the SUPERADMIN_* values
+cp .env.example .env          # set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME and the SUPERADMIN_* values
 npm run db:migrate            # creates the tables (prisma migrate dev); use db:deploy on servers
 npm run db:seed               # creates the first super admin from SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD
 npm run dev                   # http://localhost:4000
 ```
 
-Then start the frontend with `VITE_API_MODE=http VITE_FLEET_MODE=mock npm run dev` (fleet data stays on sample data until the Keenon endpoints exist) (it proxies `/api` to port 4000) and sign in at
+Then start the frontend with `npm run dev:api` in `frontend/` (fleet data stays on sample data until the Keenon endpoints exist) (it proxies `/api` to port 4000) and sign in at
 `http://localhost:5173/admin/login`.
 
 ## Database settings

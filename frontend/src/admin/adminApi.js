@@ -5,6 +5,8 @@
 
 import { ApiError, load, mockAccessLink, tx, wait } from '../mock/db.js';
 
+import { notifyUnauthorized } from '../api/session.js';
+
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
 
@@ -15,6 +17,7 @@ async function req(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) notifyUnauthorized(data.message);
   if (!res.ok) throw new ApiError(res.status, data.message || `Request failed (${res.status})`, data.fields);
   return data;
 }

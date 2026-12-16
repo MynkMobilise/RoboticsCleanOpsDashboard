@@ -27,7 +27,9 @@ The endpoints the frontend expects are in [docs/api-contract.md](docs/api-contra
 ## Run the backend
 
 See [backend/README.md](backend/README.md): MySQL, `npm run db:migrate`, `npm run db:seed` (creates the first super admin), `npm run dev`.
-Then run the frontend with `VITE_API_MODE=http` and sign in at `/admin/login`.
+Then run the frontend against it with `cd frontend && npm run dev:api` (uses `frontend/.env.api`) and sign in at
+http://localhost:5173/admin/login with the `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` from `backend/.env`.
+Fleet screens stay on sample data in this mode until the backend has `/api/fleet`.
 
 ## Super admin console
 

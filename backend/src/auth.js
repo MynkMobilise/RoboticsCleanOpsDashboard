@@ -1,7 +1,9 @@
-// Session cookie (signed JWT holding the user id) and role guards.
+// Server-side sessions and role guards.
+// Login creates a row in user_sessions and sets an httpOnly cookie with a random token (only its hash is stored).
+// Every request looks the session up, so logout, password changes, deactivation and suspension take effect at once.
 
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { config } from './config.js';
 import { prisma } from './db.js';
 import { forbidden, unauthorized } from './lib/http.js';
@@ -9,15 +11,30 @@ import { forbidden, unauthorized } from './lib/http.js';
 export const hashPassword = (pw) => bcrypt.hash(pw, 10);
 export const checkPassword = (pw, hash) => bcrypt.compare(pw, hash);
 
-export function setSessionCookie(res, user, remember = true) {
-  const token = jwt.sign({ sub: String(user.id) }, config.jwtSecret, { expiresIn: `${config.sessionDays}d` });
-  res.cookie(config.cookieName, token, {
-    httpOnly: true, sameSite: 'lax', secure: config.isProd, path: '/',
-    ...(remember ? { maxAge: config.sessionDays * 864e5 } : {}),
+const sha256 = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const COOKIE = { httpOnly: true, sameSite: 'lax', secure: config.isProd, path: '/' };
+const SHORT_HOURS = 12; // "Keep me signed in" unticked: browser-session cookie, server session ends after 12 h
+
+export async function startSession(req, res, user, remember = true) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const ms = remember ? config.sessionDays * 864e5 : SHORT_HOURS * 36e5;
+  await prisma.userSession.create({
+    data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ms), ip: (req.ip || '').slice(0, 45) || null, userAgent: (req.get('user-agent') || '').slice(0, 255) || null },
   });
+  res.cookie(config.cookieName, token, { ...COOKIE, ...(remember ? { maxAge: ms } : {}) });
 }
 
 export const clearSessionCookie = (res) => res.clearCookie(config.cookieName, { path: '/' });
+
+/** Ends the session in this request's cookie, if any. */
+export async function endSession(req, res) {
+  const token = req.cookies?.[config.cookieName];
+  if (token) await prisma.userSession.updateMany({ where: { tokenHash: sha256(token), revokedAt: null }, data: { revokedAt: new Date() } });
+  clearSessionCookie(res);
+}
+
+/** Signs a user out everywhere (password change, deactivation). */
+export const endAllSessions = (userId, db = prisma) => db.userSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
 
 /** The JSON the frontend keeps as its session profile. */
 export function sessionView(user) {
@@ -28,18 +45,23 @@ export function sessionView(user) {
   };
 }
 
-/** Loads req.user from the cookie. Rejects missing, expired, inactive or suspended accounts. */
+const EXPIRED = 'Your session has expired. Please sign in again.';
+
+/** Loads req.user from the session cookie. Rejects missing, expired, signed-out, inactive or suspended accounts. */
 export async function requireUser(req, res, next) {
   const token = req.cookies?.[config.cookieName];
   if (!token) throw unauthorized();
-  let id;
-  try { id = Number(jwt.verify(token, config.jwtSecret).sub); } catch { throw unauthorized('Your session has expired. Please sign in again.'); }
-  const user = await prisma.user.findUnique({ where: { id }, include: { tenant: true } });
-  if (!user || user.status !== 'ACTIVE' || (user.tenant && user.tenant.status !== 'ACTIVE')) {
+  const s = await prisma.userSession.findUnique({ where: { tokenHash: sha256(token) }, include: { user: { include: { tenant: true } } } });
+  const user = s?.user;
+  if (!s || s.revokedAt || s.expiresAt < new Date() || !user || user.status !== 'ACTIVE' || (user.tenant && user.tenant.status !== 'ACTIVE')) {
     clearSessionCookie(res);
-    throw unauthorized();
+    throw unauthorized(s ? EXPIRED : undefined);
+  }
+  if (Date.now() - s.lastSeenAt.getTime() > 5 * 6e4) {
+    prisma.userSession.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
   }
   req.user = user;
+  req.sessionId = s.id;
   next();
 }
 

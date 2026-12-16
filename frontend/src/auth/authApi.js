@@ -8,16 +8,30 @@ import { load, tx } from '../mock/db.js';
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
 
-async function post(path, body) {
-  const res = await fetch(BASE + path, {
-    method: 'POST', credentials: 'include',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body),
-  });
+/** Error with the HTTP status, so callers can tell "signed out" (401) from "server down" (no status). */
+export class AuthError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+async function call(method, path, body) {
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      method, credentials: 'include',
+      headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new AuthError('Cannot reach the server. Check your connection and try again.', 0);
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const msg = res.status >= 500 || (res.status === 404 && !data.message) ? 'The server is not available right now. Try again in a minute.' : data.message;
+    throw new AuthError(msg || `Request failed (${res.status})`, res.status);
+  }
   return data;
 }
+const post = (path, body) => call('POST', path, body);
 
 // ---- mock backend -------------------------------------------------------
 // Uses the same browser store as the super admin pages (mock/db.js), so tenants and users
@@ -64,6 +78,8 @@ const mock = {
     });
   },
   async logout() {},
+  /** Mock sessions live only in the browser, so the stored profile is the truth. */
+  async me() { throw new AuthError('No server in sample mode.', 0); },
   async forgotPassword() {
     await wait();
     return { message: 'If an account exists for this email, a reset link is on its way.' };
@@ -98,6 +114,7 @@ const http = {
   adminLogin: (b) => post('/auth/admin/login', b),
   tenantSignup: (b) => post('/auth/tenant/signup', b),
   logout: () => post('/auth/logout', {}),
+  me: () => call('GET', '/auth/me'),
   forgotPassword: (b) => post('/auth/password/forgot', b),
   tokenInfo: (b) => post('/auth/password/token', b),
   setPassword: (b) => post('/auth/password/set', b),

@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import { prisma } from '../db.js';
-import { hashPassword, requireRole, requireUser } from '../auth.js';
+import { endAllSessions, hashPassword, requireRole, requireUser } from '../auth.js';
 import { conflict, intParam, notFound } from '../lib/http.js';
 import { emailAccessLink } from '../lib/tokens.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
@@ -162,6 +162,8 @@ adminTenantsRouter.patch('/:tenantId/users/:userId', async (req, res) => {
       const others = await db.user.count({ where: { tenantId, role: 'TENANT_ADMIN', status: 'ACTIVE', NOT: { id: userId } } });
       if (!others) throw conflict('Every tenant needs at least one active tenant admin. Make another user admin first.');
     }
+    // A new password or deactivation signs the user out of every device.
+    if (password || b.status === 'INACTIVE') await endAllSessions(userId, db);
     return db.user.update({
       where: { id: userId },
       data: { ...b, ...(password ? { passwordHash: await hashPassword(password) } : {}) },

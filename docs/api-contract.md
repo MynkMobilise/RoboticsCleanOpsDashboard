@@ -54,13 +54,16 @@ Polled every 2 seconds while "Live" is on. Returns only what changed since the l
 ## Auth
 
 Login and signup pages call these (see `frontend/src/auth/authApi.js`). In mock mode they run in the browser instead.
-The backend should set an httpOnly session cookie on login; the frontend stores only the returned profile.
+Login creates a server-side session (`user_sessions` table) and sets the httpOnly cookie `cleanops_session` with a random token (only its hash is stored).
+The frontend stores only the returned profile and confirms it with `GET /api/auth/me` on page load. Any 401 from the API signs the user out in the UI.
+`remember: false` gives a browser-session cookie that also ends on the server after 12 hours; otherwise `SESSION_DAYS` (default 7).
+Logout ends the session on the server. A password change or deactivation ends all of that user's sessions; suspending a tenant blocks all its users at once.
 Errors return a non-2xx status with `{ "message": "…" }`, which the form shows as is.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/auth/tenant/login` | `{ email, password }` (the backend finds the user's tenant from the email, so emails are unique across tenants) | session |
-| POST | `/api/auth/admin/login` | `{ email, password }` | session |
+| POST | `/api/auth/tenant/login` | `{ email, password, remember? }` (the backend finds the user's tenant from the email, so emails are unique across tenants) | session |
+| POST | `/api/auth/admin/login` | `{ email, password, remember? }` | session |
 | POST | `/api/auth/tenant/signup` | `{ orgName, workspace, fleetSize, name, email, phone, password }` | `{ tenant: { id, name } }` |
 | POST | `/api/auth/logout` | `{}` | `{}` |
 | GET | `/api/auth/me` | | session (401 if signed out) |

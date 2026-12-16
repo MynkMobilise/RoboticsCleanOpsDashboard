@@ -6,6 +6,7 @@
   "description": "Robotics CleanOps Dashboard: React frontend for the Keenon KLEENBOT C40 fleet",
   "scripts": {
     "dev": "vite",
+    "dev:api": "vite --mode api",
     "build": "vite build",
     "preview": "vite preview"
   },
