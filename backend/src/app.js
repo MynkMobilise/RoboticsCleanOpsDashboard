@@ -1,0 +1,35 @@
+// Express app (no listen), so tests can mount it.
+
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import { config } from './config.js';
+import { errorHandler, notFound } from './lib/http.js';
+import { authRouter } from './routes/auth.js';
+import { adminTenantsRouter } from './routes/adminTenants.js';
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+
+  // Only needed when the frontend is served from another origin; the Vite dev proxy makes it same-origin.
+  if (config.corsOrigin) {
+    app.use((req, res, next) => {
+      res.set({ 'Access-Control-Allow-Origin': config.corsOrigin, 'Access-Control-Allow-Credentials': 'true', Vary: 'Origin' });
+      if (req.method === 'OPTIONS') {
+        res.set({ 'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE', 'Access-Control-Allow-Headers': 'Content-Type' });
+        return res.sendStatus(204);
+      }
+      return next();
+    });
+  }
+
+  app.get('/api/health', (req, res) => res.json({ ok: true }));
+  app.use('/api/auth', authRouter);
+  app.use('/api/admin/tenants', adminTenantsRouter);
+  app.use('/api', () => { throw notFound('No such API route.'); });
+  app.use(errorHandler);
+  return app;
+}

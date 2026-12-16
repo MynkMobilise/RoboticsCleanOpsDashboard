@@ -1,0 +1,72 @@
+// Robotics CleanOps Dashboard: database schema (MySQL).
+// Rule: every primary key is an auto-increment INT, every foreign key is an INT. No UUIDs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// SUPER_ADMIN: Mobilise staff, no tenant. TENANT_ADMIN / TENANT_USER: belong to one tenant.
+enum UserRole {
+  SUPER_ADMIN
+  TENANT_ADMIN
+  TENANT_USER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// A customer organisation that runs a robot fleet.
+model Tenant {
+  id           Int          @id @default(autoincrement())
+  name         String       @db.VarChar(150)
+  /// Workspace ID: unique, URL-safe (lowercase letters, digits, dashes).
+  code         String       @unique @db.VarChar(32)
+  contactEmail String?      @map("contact_email") @db.VarChar(191)
+  contactPhone String?      @map("contact_phone") @db.VarChar(20)
+  address      String?      @db.VarChar(255)
+  city         String?      @db.VarChar(100)
+  fleetSize    String?      @map("fleet_size") @db.VarChar(20)
+  status       TenantStatus @default(ACTIVE)
+  createdById  Int?         @map("created_by_id")
+  createdBy    User?        @relation("TenantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  users User[] @relation("TenantUsers")
+
+  @@index([status])
+  @@map("tenants")
+}
+
+/// Everyone who can sign in. Emails are unique across all tenants, so login needs only email + password.
+model User {
+  id           Int        @id @default(autoincrement())
+  tenantId     Int?       @map("tenant_id")
+  tenant       Tenant?    @relation("TenantUsers", fields: [tenantId], references: [id], onDelete: Restrict)
+  name         String     @db.VarChar(120)
+  email        String     @unique @db.VarChar(191)
+  phone        String?    @db.VarChar(20)
+  passwordHash String     @map("password_hash") @db.VarChar(100)
+  role         UserRole   @default(TENANT_USER)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  tenantsCreated Tenant[] @relation("TenantCreatedBy")
+
+  @@index([tenantId, role])
+  @@map("users")
+}

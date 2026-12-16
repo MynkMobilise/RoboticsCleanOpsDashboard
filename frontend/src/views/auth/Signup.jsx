@@ -6,8 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { AIcon, AuthShell, Field, FormError, Submit, isEmail } from '../../auth/AuthShell.jsx';
 
-const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
-const FLEET = ['1–5 robots', '6–20 robots', '21–50 robots', '50+ robots'];
+import { FLEET_SIZES as FLEET, slugify as slug } from '../../domain/tenancy.js';
 
 function strength(pw) {
   let s = 0;
@@ -86,8 +85,8 @@ export function Signup() {
           <div className="af">
             <div className="af-top"><span className="af-lbl">Fleet size <em>optional</em></span></div>
             <div className="auth-chips" role="radiogroup" aria-label="Fleet size">
-              {FLEET.map((x) => (
-                <button type="button" key={x} role="radio" aria-checked={f.fleet === x} className={f.fleet === x ? 'on' : ''} onClick={() => setF({ ...f, fleet: f.fleet === x ? '' : x })}>{x}</button>
+              {FLEET.map(([x, label]) => (
+                <button type="button" key={x} role="radio" aria-checked={f.fleet === x} className={f.fleet === x ? 'on' : ''} onClick={() => setF({ ...f, fleet: f.fleet === x ? '' : x })}>{label}</button>
               ))}
             </div>
           </div>

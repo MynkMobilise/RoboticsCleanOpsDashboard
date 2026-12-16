@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../auth/AuthContext.jsx';
+import { homeFor, useAuth } from '../../auth/AuthContext.jsx';
 import { authMode } from '../../auth/authApi.js';
 import { AIcon, AuthShell, Field, FormError, Submit, isEmail } from '../../auth/AuthShell.jsx';
 
@@ -33,8 +33,8 @@ export function Login({ role }) {
     setBusy(true);
     try {
       const b = { email: f.email.trim().toLowerCase(), password: f.password, remember: f.remember };
-      await (admin ? loginAdmin(b) : loginTenant(b));
-      nav(loc.state?.from || '/overview', { replace: true });
+      const s = await (admin ? loginAdmin(b) : loginTenant(b));
+      nav(loc.state?.from || homeFor(s), { replace: true });
     } catch (e) {
       setFormErr(e.message);
       setBusy(false);

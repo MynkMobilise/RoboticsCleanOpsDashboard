@@ -63,16 +63,50 @@ Errors return a non-2xx status with `{ "message": "…" }`, which the form shows
 | POST | `/api/auth/admin/login` | `{ email, password }` | session |
 | POST | `/api/auth/tenant/signup` | `{ orgName, workspace, fleetSize, name, email, phone, password }` | `{ tenant: { id, name } }` |
 | POST | `/api/auth/logout` | `{}` | `{}` |
+| GET | `/api/auth/me` | | session (401 if signed out) |
 
 Session shape:
 
 ```jsonc
 { "role": "tenant" | "superadmin",
-  "user": { "name": "Priya Sharma", "email": "priya@acme.com" },
-  "tenant": { "id": "acme-facilities", "name": "Acme Facilities Pvt Ltd" } }   // null for superadmin
+  "user": { "id": 12, "name": "Priya Sharma", "email": "priya@acme.com", "role": "TENANT_ADMIN" },
+  "tenant": { "id": 3, "name": "Acme Facilities Pvt Ltd", "code": "acme-facilities" } }   // null for superadmin
 ```
 
-`workspace` is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if the workspace ID or the email is already in use.
+All ids are integers (auto-increment primary keys); there are no UUIDs. `fleetSize` is one of `1-5`, `6-20`, `21-50`, `50+`.
+
+`workspace` (stored as `tenants.code`) is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if the workspace ID or the email is already in use.
+
+## Super admin: tenants and users
+
+Super admin session required (401 signed out, 403 for tenant users). Implemented in `backend/src/routes/adminTenants.js`;
+the frontend calls them from `frontend/src/admin/adminApi.js`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/admin/tenants?q=&status=ACTIVE\|SUSPENDED` | | `{ tenants: Tenant[], summary: { total, active, suspended, users } }` |
+| POST | `/api/admin/tenants` | `{ name, code?, contactEmail?, contactPhone?, city?, address?, fleetSize?, admin: { name, email, phone?, password } }` | `{ tenant, users }` (201) |
+| GET | `/api/admin/tenants/:tenantId` | | `{ tenant, users }` |
+| PATCH | `/api/admin/tenants/:tenantId` | any of `name, code, contactEmail, contactPhone, city, address, fleetSize, status` | `{ tenant, users }` |
+| GET | `/api/admin/tenants/:tenantId/users` | | `{ users }` |
+| POST | `/api/admin/tenants/:tenantId/users` | `{ name, email, phone?, role: TENANT_ADMIN\|TENANT_USER, password }` | `{ user }` (201) |
+| PATCH | `/api/admin/tenants/:tenantId/users/:userId` | any of `name, email, phone, role, status: ACTIVE\|INACTIVE, password` | `{ user }` |
+
+- Creating a tenant creates its first user as `TENANT_ADMIN` in the same transaction. If `code` is left out it is made from the name.
+- A tenant always keeps at least one active `TENANT_ADMIN`: demoting or deactivating the last one returns 409.
+- Suspending a tenant (`status: SUSPENDED`) blocks sign-in and ends existing sessions for all its users.
+- Validation errors return 400 with `{ message, fields: { "admin.email": "…" } }`; a duplicate email or workspace ID returns 409.
+
+```jsonc
+// Tenant
+{ "id": 3, "name": "Acme Facilities Pvt Ltd", "code": "acme-facilities", "contactEmail": "priya@acme.com", "contactPhone": null,
+  "address": null, "city": "Pune", "fleetSize": "6-20", "status": "ACTIVE", "createdAt": "…", "updatedAt": "…",
+  "createdBy": { "id": 1, "name": "Platform Admin" }, "userCount": 4, "activeUserCount": 3,
+  "admins": [{ "id": 12, "name": "Priya Sharma", "email": "priya@acme.com", "status": "ACTIVE" }] }
+// User (password hash is never returned)
+{ "id": 12, "tenantId": 3, "name": "Priya Sharma", "email": "priya@acme.com", "phone": null, "role": "TENANT_ADMIN",
+  "status": "ACTIVE", "lastLoginAt": null, "createdAt": "…", "updatedAt": "…" }
+```
 
 ## Open items (from the BRD)
 

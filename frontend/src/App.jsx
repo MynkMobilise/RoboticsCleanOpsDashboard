@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
 import { DashboardProvider, useDash } from './state/DashboardContext.jsx';
-import { RequireAuth, useAuth } from './auth/AuthContext.jsx';
+import { RequireAuth, homeFor, useAuth } from './auth/AuthContext.jsx';
 import { Login } from './views/auth/Login.jsx';
 import { Signup } from './views/auth/Signup.jsx';
 import { Overview } from './views/Overview.jsx';
@@ -11,6 +11,10 @@ import { Sites } from './views/Sites.jsx';
 import * as R from './views/reports.jsx';
 import { Components, Water, Contracts } from './views/maintenance.jsx';
 import { DataMap } from './views/DataMap.jsx';
+import { AdminLayout } from './admin/AdminLayout.jsx';
+import { TenantList } from './views/admin/TenantList.jsx';
+import { TenantNew } from './views/admin/TenantNew.jsx';
+import { TenantDetail } from './views/admin/TenantDetail.jsx';
 
 const ROUTES = {
   overview: Overview, 'live-map': LiveMap, fleet: Fleet, sites: Sites,
@@ -37,7 +41,13 @@ function Dashboard() {
 /** Signed-in users skip the auth pages. */
 function GuestOnly({ children }) {
   const { session } = useAuth();
-  return session ? <Navigate to="/overview" replace /> : children;
+  return session ? <Navigate to={homeFor(session)} replace /> : children;
+}
+
+/** Super admin console only; tenants are sent to their dashboard. */
+function SuperAdminOnly({ children }) {
+  const { session } = useAuth();
+  return session.role === 'superadmin' ? children : <Navigate to={homeFor(session)} replace />;
 }
 
 export default function App() {
@@ -46,6 +56,13 @@ export default function App() {
       <Route path="/login" element={<GuestOnly><Login role="tenant" /></GuestOnly>} />
       <Route path="/admin/login" element={<GuestOnly><Login role="superadmin" /></GuestOnly>} />
       <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
+      <Route path="/admin" element={<RequireAuth><SuperAdminOnly><AdminLayout /></SuperAdminOnly></RequireAuth>}>
+        <Route index element={<Navigate to="tenants" replace />} />
+        <Route path="tenants" element={<TenantList />} />
+        <Route path="tenants/new" element={<TenantNew />} />
+        <Route path="tenants/:tenantId" element={<TenantDetail />} />
+        <Route path="*" element={<Navigate to="tenants" replace />} />
+      </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
     </Routes>
   );

@@ -11,7 +11,7 @@ import { Fx } from './Fx.jsx';
 import { Icon } from './ui.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 
-function WhoAmI() {
+export function WhoAmI() {
   const { session, logout } = useAuth();
   const initials = session.user.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
@@ -33,6 +33,7 @@ function Clock() {
 
 export function Layout() {
   const { model, S, set, setNavOpen, closeDrawer, toastMsg } = useDash();
+  const { session } = useAuth();
   const { pathname } = useLocation();
   const view = VIEWS[pathname.slice(1)] || VIEWS.overview;
   useEffect(() => { document.title = `${view.title} · Robot Fleet Command`; }, [view]);
@@ -45,6 +46,12 @@ export function Layout() {
           <div className="logo"><img src="/img/mobilise-logo.png" alt="Mobilise" /></div>
           <div className="prod">Robot Fleet Command<small>Keenon KLEENBOT C40</small></div>
           <nav>
+            {session.role === 'superadmin' && (
+              <>
+                <h4>Super admin</h4>
+                <NavLink to="/admin/tenants" className="nav"><Icon n="users" /><span>Tenants &amp; users</span></NavLink>
+              </>
+            )}
             {NAV.map(([group, items]) => (
               <div key={group} style={{ display: 'contents' }}>
                 <h4>{group}</h4>

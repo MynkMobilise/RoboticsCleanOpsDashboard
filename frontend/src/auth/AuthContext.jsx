@@ -38,10 +38,13 @@ export function AuthProvider({ children }) {
 
 export const useAuth = () => useContext(Ctx);
 
+/** Where a signed-in user lands: the super admin console or the tenant's fleet dashboard. */
+export const homeFor = (s) => (s?.role === 'superadmin' ? '/admin/tenants' : '/overview');
+
 /** Sends signed-out visitors to the login page, remembering where they were going. */
 export function RequireAuth({ children }) {
   const { session } = useAuth();
   const loc = useLocation();
-  if (!session) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (!session) return <Navigate to={loc.pathname.startsWith('/admin') ? '/admin/login' : '/login'} replace state={{ from: loc.pathname }} />;
   return children;
 }

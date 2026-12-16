@@ -3,9 +3,10 @@
 //   http:           the Express backend, see docs/api-contract.md ("Auth").
 // The backend is expected to set an httpOnly session cookie; the UI keeps only the profile it gets back.
 
+import { tx } from '../mock/db.js';
+
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
-const TENANTS_KEY = 'cleanops.mock.tenants';
 
 async function post(path, body) {
   const res = await fetch(BASE + path, {
@@ -19,41 +20,47 @@ async function post(path, body) {
 }
 
 // ---- mock backend -------------------------------------------------------
+// Uses the same browser store as the super admin pages (mock/db.js), so tenants and users
+// created there can sign in. Unknown emails still get the demo tenant, to keep sample mode open.
 const wait = (ms = 650) => new Promise((r) => setTimeout(r, ms));
-const DEMO_TENANT = { id: 'demo', name: 'Demo Facilities Pvt Ltd', admin: { name: 'Demo Manager', email: 'manager@demo.test' } };
-
-function mockTenants() {
-  try { return { demo: DEMO_TENANT, ...JSON.parse(localStorage.getItem(TENANTS_KEY) || '{}') }; } catch { return { demo: DEMO_TENANT }; }
-}
 
 function nameFromEmail(email) {
   return email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+const session = (u, t) => ({ role: u.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant', user: { id: u.id, name: u.name, email: u.email, role: u.role }, tenant: t ? { id: t.id, name: t.name, code: t.code } : null });
+
+function mockLogin(email, password, superAdmin) {
+  if (password.length < 8) throw new Error('Email or password is incorrect.');
+  return tx((d, { now }) => {
+    const u = d.users.find((x) => x.email === email);
+    if (!u) {
+      if (superAdmin) return session({ id: 0, name: nameFromEmail(email), email, role: 'SUPER_ADMIN' }, null);
+      return session({ id: 0, name: nameFromEmail(email), email, role: 'TENANT_USER' }, d.tenants.find((t) => t.code === 'demo') || d.tenants[0]);
+    }
+    if ((u.role === 'SUPER_ADMIN') !== superAdmin) throw new Error(superAdmin ? 'This is not a super admin account. Use tenant sign in.' : 'Super admins sign in at /admin/login.');
+    const t = d.tenants.find((x) => x.id === u.tenantId) || null;
+    if (u.status !== 'ACTIVE') throw new Error('Your account is deactivated. Contact your organisation admin.');
+    if (t && t.status !== 'ACTIVE') throw new Error('Your organisation’s access is suspended. Contact Mobilise support.');
+    u.lastLoginAt = now;
+    return session(u, t);
+  });
+}
+
 const mock = {
-  async tenantLogin({ email, password }) {
-    await wait();
-    if (password.length < 8) throw new Error('Email or password is incorrect.');
-    // The backend finds the tenant from the user's email. Here: a tenant whose admin signed up
-    // with this email, otherwise the demo tenant.
-    const t = Object.values(mockTenants()).find((x) => x.admin.email === email) || DEMO_TENANT;
-    const name = t.admin.email === email ? t.admin.name : nameFromEmail(email);
-    return { role: 'tenant', user: { name, email }, tenant: { id: t.id, name: t.name } };
-  },
-  async adminLogin({ email, password }) {
-    await wait();
-    if (password.length < 8) throw new Error('Email or password is incorrect.');
-    return { role: 'superadmin', user: { name: nameFromEmail(email), email }, tenant: null };
-  },
-  async tenantSignup({ orgName, workspace, name, email }) {
+  async tenantLogin({ email, password }) { await wait(); return mockLogin(email, password, false); },
+  async adminLogin({ email, password }) { await wait(); return mockLogin(email, password, true); },
+  async tenantSignup({ orgName, workspace, fleetSize, name, email, phone }) {
     await wait(900);
-    const all = mockTenants();
-    if (all[workspace]) throw new Error(`The workspace ID "${workspace}" is taken. Try another.`);
-    if (Object.values(all).some((t) => t.admin.email === email)) throw new Error('An account with this email already exists. Sign in instead.');
-    const saved = JSON.parse(localStorage.getItem(TENANTS_KEY) || '{}');
-    saved[workspace] = { id: workspace, name: orgName, admin: { name, email } };
-    localStorage.setItem(TENANTS_KEY, JSON.stringify(saved));
-    return { tenant: { id: workspace, name: orgName } };
+    return tx((d, { now, nextId }) => {
+      if (d.tenants.some((t) => t.code === workspace)) throw new Error(`The workspace ID "${workspace}" is taken. Try another.`);
+      if (d.users.some((u) => u.email === email)) throw new Error('An account with this email already exists. Sign in instead.');
+      const t = { id: nextId('tenant'), name: orgName, code: workspace, contactEmail: email, contactPhone: phone || null, address: null, city: null,
+        fleetSize: fleetSize || null, status: 'ACTIVE', createdById: null, createdAt: now, updatedAt: now };
+      d.tenants.push(t);
+      d.users.push({ id: nextId('user'), tenantId: t.id, name, email, phone: phone || null, role: 'TENANT_ADMIN', status: 'ACTIVE', lastLoginAt: null, createdAt: now, updatedAt: now });
+      return { tenant: { id: t.id, name: t.name, code: t.code } };
+    });
   },
   async logout() {},
 };

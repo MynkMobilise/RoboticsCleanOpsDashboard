@@ -1,0 +1,272 @@
+// Super admin: one tenant's details and its users (add, change role, deactivate, reset password).
+
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { adminApi } from '../../admin/adminApi.js';
+import { useAdmin, usePage } from '../../admin/AdminLayout.jsx';
+import { Modal, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
+import { Field, FormError, isEmail } from '../../auth/AuthShell.jsx';
+import { DataTable } from '../../components/DataTable.jsx';
+import { Card, Icon } from '../../components/ui.jsx';
+import { CODE_RE, FLEET_SIZES, PHONE_RE, ROLE_LABEL, fleetLabel } from '../../domain/tenancy.js';
+
+export function TenantDetail() {
+  const { tenantId } = useParams();
+  const { state } = useLocation();
+  const nav = useNavigate();
+  const { toast } = useAdmin();
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [dlg, setDlg] = useState(null); // { kind: 'edit' | 'status' | 'add' | 'password', user? }
+  const [rowBusy, setRowBusy] = useState(0);
+  const [creds, setCreds] = useState(state?.created || null);
+  usePage(data?.tenant.name || 'Tenant', data ? `Workspace ${data.tenant.code} · ${data.users.length} user${data.users.length === 1 ? '' : 's'}` : '');
+
+  const reload = useCallback(() => adminApi.getTenant(tenantId).then((d) => { setData(d); setErr(''); }, (e) => setErr(e.message)), [tenantId]);
+  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => { if (state?.created) nav('.', { replace: true, state: null }); }, [state, nav]);
+
+  if (err && !data) {
+    return <Card title="Tenant not available" sub={err}><Link to="/admin/tenants" className="btn">Back to all tenants</Link></Card>;
+  }
+  if (!data) return <p className="amuted">Loading tenant…</p>;
+  const { tenant: t, users } = data;
+  const close = () => setDlg(null);
+
+  async function patchUser(u, body, okMsg) {
+    setRowBusy(u.id);
+    try {
+      await adminApi.updateUser(t.id, u.id, body);
+      await reload();
+      toast(okMsg);
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setRowBusy(0);
+    }
+  }
+
+  const activeAdmins = users.filter((u) => u.role === 'TENANT_ADMIN' && u.status === 'ACTIVE').length;
+  const lastAdmin = (u) => u.role === 'TENANT_ADMIN' && u.status === 'ACTIVE' && activeAdmins === 1;
+  const LAST = 'This is the only active tenant admin. Make another user admin first.';
+
+  const cols = [
+    { h: 'User', f: (u) => <div className="auser"><span className="av">{initials(u.name)}</span><div className="acell"><b>{u.name}</b><small>{u.email}</small></div></div> },
+    { h: 'Phone', f: (u) => u.phone || '—' },
+    { h: 'Role', f: (u) => <RoleBadge r={u.role} /> },
+    { h: 'Status', f: (u) => <StatusBadge s={u.status} /> },
+    { h: 'Last sign-in', f: (u) => fmtDateTime(u.lastLoginAt) },
+    { h: 'Added', f: (u) => fmtDate(u.createdAt) },
+    { h: 'Actions', f: (u) => (
+      <div className="aacts" aria-busy={rowBusy === u.id}>
+        {u.role === 'TENANT_ADMIN'
+          ? <button className="btn sm" disabled={!!rowBusy || lastAdmin(u)} title={lastAdmin(u) ? LAST : undefined} onClick={() => patchUser(u, { role: 'TENANT_USER' }, `${u.name} is now a user`)}>Make user</button>
+          : <button className="btn sm" disabled={!!rowBusy || u.status !== 'ACTIVE'} onClick={() => patchUser(u, { role: 'TENANT_ADMIN' }, `${u.name} is now a tenant admin`)}>Make admin</button>}
+        {u.status === 'ACTIVE'
+          ? <button className="btn sm" disabled={!!rowBusy || lastAdmin(u)} title={lastAdmin(u) ? LAST : undefined} onClick={() => patchUser(u, { status: 'INACTIVE' }, `${u.name} can no longer sign in`)}>Deactivate</button>
+          : <button className="btn sm" disabled={!!rowBusy} onClick={() => patchUser(u, { status: 'ACTIVE' }, `${u.name} can sign in again`)}>Activate</button>}
+        <button className="btn sm" disabled={!!rowBusy} onClick={() => setDlg({ kind: 'password', user: u })}>Reset password</button>
+      </div>
+    ) },
+  ];
+
+
+  return (
+    <>
+      <Link to="/admin/tenants" className="aback"><Icon n="back" />All tenants</Link>
+
+      {creds && (
+        <div className="acreds" role="status">
+          <Icon n="check" />
+          <div>
+            <b>{creds.title || 'Tenant created. Share these sign-in details with the tenant admin.'}</b>
+            <p>Email <code className="mono">{creds.email}</code> · Temporary password <code className="mono">{creds.password}</code> · Sign in at <code className="mono">{location.origin}/login</code></p>
+            <small>The password is shown only now. Use “Reset password” later if it is lost.</small>
+          </div>
+          <div className="acreds-acts">
+            <button className="btn sm" onClick={() => {
+              const txt = `Robot Fleet Command sign-in\n${location.origin}/login\nEmail: ${creds.email}\nTemporary password: ${creds.password}`;
+              navigator.clipboard?.writeText(txt).then(() => toast('Sign-in details copied'), () => toast('Copy was blocked by the browser'));
+            }}>Copy</button>
+            <button className="btn sm" onClick={() => setCreds(null)}>Done</button>
+          </div>
+        </div>
+      )}
+
+      <Card title="Organisation" sub={`Created ${fmtDate(t.createdAt)}${t.createdBy ? ' by ' + t.createdBy.name : ''}`}
+        extra={(
+          <div className="aacts">
+            <StatusBadge s={t.status} />
+            <button className="btn" onClick={() => setDlg({ kind: 'edit' })}><Icon n="pencil" />Edit details</button>
+            <button className={'btn' + (t.status === 'ACTIVE' ? ' danger' : '')} onClick={() => setDlg({ kind: 'status' })}>
+              {t.status === 'ACTIVE' ? 'Suspend tenant' : 'Reactivate tenant'}
+            </button>
+          </div>
+        )}>
+        {t.status === 'SUSPENDED' && <div className="auth-err"><span>This tenant is suspended. None of its users can sign in.</span></div>}
+        <div className="kv">
+          <div><span>Workspace ID</span><b><code className="mono">{t.code}</code></b></div>
+          <div><span>Tenant ID</span><b>{t.id}</b></div>
+          <div><span>Contact email</span><b>{t.contactEmail || '—'}</b></div>
+          <div><span>Contact phone</span><b>{t.contactPhone || '—'}</b></div>
+          <div><span>City</span><b>{t.city || '—'}</b></div>
+          <div><span>Address</span><b>{t.address || '—'}</b></div>
+          <div><span>Fleet size</span><b>{fleetLabel(t.fleetSize)}</b></div>
+          <div><span>Users</span><b>{t.activeUserCount} active of {t.userCount}</b></div>
+        </div>
+      </Card>
+
+      <Card title="Users" sub={`${activeAdmins} active tenant admin${activeAdmins === 1 ? '' : 's'}. A tenant always keeps at least one.`}
+        extra={<button className="btn pri" onClick={() => setDlg({ kind: 'add' })}><Icon n="plus" />Add user</button>}>
+        <DataTable cols={cols} rows={users} className="atable" />
+      </Card>
+
+      {dlg?.kind === 'edit' && <EditTenant t={t} onClose={close} onSaved={(d) => { setData(d); close(); toast('Tenant details saved'); }} />}
+      {dlg?.kind === 'status' && <ToggleStatus t={t} onClose={close} onSaved={(d) => { setData(d); close(); toast(d.tenant.status === 'ACTIVE' ? 'Tenant reactivated' : 'Tenant suspended'); }} />}
+      {dlg?.kind === 'add' && <AddUser t={t} onClose={close} onSaved={async (u, pw) => { await reload(); close(); setCreds({ title: `${u.name} added. Share these sign-in details with them.`, email: u.email, password: pw }); toast(`${u.name} added`); }} />}
+      {dlg?.kind === 'password' && <ResetPassword t={t} u={dlg.user} onClose={close} onSaved={(pw) => { close(); setCreds({ title: `Password reset for ${dlg.user.name}. Share the new sign-in details with them.`, email: dlg.user.email, password: pw }); toast('Password reset'); }} />}
+    </>
+  );
+}
+
+function EditTenant({ t, onClose, onSaved }) {
+  const [f, setF] = useState({ name: t.name, code: t.code, contactEmail: t.contactEmail || '', contactPhone: t.contactPhone || '', city: t.city || '', address: t.address || '', fleetSize: t.fleetSize || '' });
+  const [errs, setErrs] = useState({});
+  const [formErr, setFormErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const up = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  async function submit(ev) {
+    ev.preventDefault();
+    const e = {};
+    if (f.name.trim().length < 2) e.name = 'Enter the organisation’s name.';
+    if (!CODE_RE.test(f.code)) e.code = 'Use 3–32 lowercase letters, numbers or dashes.';
+    if (f.contactEmail && !isEmail(f.contactEmail)) e.contactEmail = 'Enter a valid email, or leave it blank.';
+    if (f.contactPhone && !PHONE_RE.test(f.contactPhone.trim())) e.contactPhone = 'Enter a valid phone number, or leave it blank.';
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true); setFormErr('');
+    try {
+      onSaved(await adminApi.updateTenant(t.id, { ...f, name: f.name.trim(), contactEmail: f.contactEmail.trim().toLowerCase() }));
+    } catch (er) { setErrs(fieldErrors(er)); setFormErr(er.message); setBusy(false); }
+  }
+
+  return (
+    <Modal title="Edit tenant" sub={t.name} onClose={onClose} wide>
+      <FormError msg={formErr} />
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <div className="auth-row">
+          <Field id="e-name" label="Organisation name" icon="org" value={f.name} onChange={up('name')} error={errs.name} />
+          <Field id="e-code" label="Workspace ID" icon="key" value={f.code} error={errs.code}
+            onChange={(e) => setF((p) => ({ ...p, code: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32) }))} />
+        </div>
+        <div className="auth-row">
+          <Field id="e-email" label="Contact email" icon="mail" type="email" value={f.contactEmail} onChange={up('contactEmail')} error={errs.contactEmail} />
+          <Field id="e-phone" label="Contact phone" icon="phone" type="tel" value={f.contactPhone} onChange={up('contactPhone')} error={errs.contactPhone} />
+        </div>
+        <div className="auth-row">
+          <Field id="e-city" label="City" icon="org" value={f.city} onChange={up('city')} />
+          <SelectField id="e-fleet" label="Fleet size" value={f.fleetSize} onChange={up('fleetSize')} options={[['', 'Not set'], ...FLEET_SIZES]} />
+        </div>
+        <Field id="e-address" label="Address" icon="org" value={f.address} onChange={up('address')} />
+        <div className="aform-acts">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ToggleStatus({ t, onClose, onSaved }) {
+  const suspend = t.status === 'ACTIVE';
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function go() {
+    setBusy(true);
+    try { onSaved(await adminApi.updateTenant(t.id, { status: suspend ? 'SUSPENDED' : 'ACTIVE' })); } catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return (
+    <Modal title={suspend ? 'Suspend tenant?' : 'Reactivate tenant?'} sub={t.name} onClose={onClose}>
+      <FormError msg={err} />
+      <p className="anote">{suspend
+        ? `All ${t.userCount} users of ${t.name} will be signed out and blocked from signing in. Their data is kept, and you can reactivate the tenant at any time.`
+        : `Users of ${t.name} who are active will be able to sign in again.`}</p>
+      <div className="aform-acts">
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className={'btn ' + (suspend ? 'danger solid' : 'pri')} disabled={busy} onClick={go}>{busy ? 'Saving…' : suspend ? 'Suspend tenant' : 'Reactivate tenant'}</button>
+      </div>
+    </Modal>
+  );
+}
+
+function AddUser({ t, onClose, onSaved }) {
+  const [f, setF] = useState({ name: '', email: '', phone: '', role: 'TENANT_USER', password: makePassword() });
+  const [errs, setErrs] = useState({});
+  const [formErr, setFormErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const up = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  async function submit(ev) {
+    ev.preventDefault();
+    const e = {};
+    if (f.name.trim().length < 2) e.name = 'Enter the user’s full name.';
+    if (!isEmail(f.email)) e.email = 'Enter a valid email. The user signs in with it.';
+    if (f.phone && !PHONE_RE.test(f.phone.trim())) e.phone = 'Enter a valid phone number, or leave it blank.';
+    if (f.password.length < 8) e.password = 'Use at least 8 characters.';
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true); setFormErr('');
+    try {
+      const { user } = await adminApi.addUser(t.id, { ...f, name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim() });
+      await onSaved(user, f.password);
+    } catch (er) { setErrs(fieldErrors(er)); setFormErr(er.message); setBusy(false); }
+  }
+
+  return (
+    <Modal title="Add user" sub={`To ${t.name}`} onClose={onClose} wide>
+      <FormError msg={formErr} />
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <div className="auth-row">
+          <Field id="u-name" label="Full name" icon="user" placeholder="Ravi Kumar" value={f.name} onChange={up('name')} error={errs.name} autoComplete="off" />
+          <Field id="u-email" label="Email (sign-in)" icon="mail" type="email" placeholder="ravi@company.com" value={f.email} onChange={up('email')} error={errs.email} autoComplete="off" />
+        </div>
+        <div className="auth-row">
+          <Field id="u-phone" label={<>Phone <em>optional</em></>} icon="phone" type="tel" value={f.phone} onChange={up('phone')} error={errs.phone} />
+          <SelectField id="u-role" label="Role" value={f.role} onChange={up('role')} options={[['TENANT_USER', ROLE_LABEL.TENANT_USER], ['TENANT_ADMIN', ROLE_LABEL.TENANT_ADMIN]]} />
+        </div>
+        <Field id="u-pw" label="Temporary password" icon="lock" type="text" value={f.password} onChange={up('password')} error={errs.password} autoComplete="new-password"
+          hint="You will see it again after saving, to share with the user."
+          right={<button type="button" className="auth-link" onClick={() => setF((p) => ({ ...p, password: makePassword() }))}>Generate new</button>} />
+        <div className="aform-acts">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Adding…' : 'Add user'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ResetPassword({ t, u, onClose, onSaved }) {
+  const [pw, setPw] = useState(makePassword());
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(ev) {
+    ev.preventDefault();
+    if (pw.length < 8) { setErr('Use at least 8 characters.'); return; }
+    setBusy(true);
+    try { await adminApi.updateUser(t.id, u.id, { password: pw }); onSaved(pw); } catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return (
+    <Modal title="Reset password" sub={`${u.name} · ${u.email}`} onClose={onClose}>
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <Field id="r-pw" label="New temporary password" icon="lock" type="text" value={pw} onChange={(e) => setPw(e.target.value)} error={err}
+          right={<button type="button" className="auth-link" onClick={() => setPw(makePassword())}>Generate new</button>} />
+        <div className="aform-acts">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Reset password'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
