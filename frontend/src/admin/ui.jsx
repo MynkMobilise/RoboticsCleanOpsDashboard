@@ -1,13 +1,14 @@
 // Small pieces shared by the super admin pages.
 
 import { useEffect, useRef } from 'react';
-import { ROLE_LABEL, TENANT_STATUS, USER_STATUS } from '../domain/tenancy.js';
+import { ROBOT_STATUS, ROLE_LABEL, TENANT_STATUS, USER_STATUS } from '../domain/tenancy.js';
 
 export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never');
 export const initials = (name) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
 export const StatusBadge = ({ s }) => <span className={'abadge s-' + s.toLowerCase()}>{TENANT_STATUS[s] || USER_STATUS[s] || s}</span>;
+export const RobotStatusBadge = ({ s }) => <span className={'abadge rb-' + s.toLowerCase()}>{ROBOT_STATUS[s] || s}</span>;
 export const RoleBadge = ({ r }) => <span className={'abadge r-' + r.toLowerCase()}>{ROLE_LABEL[r] || r}</span>;
 
 /** A readable random password: 3 letter groups + digits, e.g. "Kopa-Rite-Muvo-42". */

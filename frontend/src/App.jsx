@@ -17,12 +17,14 @@ import { AdminLayout } from './admin/AdminLayout.jsx';
 import { TenantList } from './views/admin/TenantList.jsx';
 import { TenantNew } from './views/admin/TenantNew.jsx';
 import { TenantDetail } from './views/admin/TenantDetail.jsx';
+import { RobotMaster } from './views/admin/RobotMaster.jsx';
+import { SitesRobots } from './views/setup/SitesRobots.jsx';
 
 const ROUTES = {
   overview: Overview, 'live-map': LiveMap, fleet: Fleet, sites: Sites,
   'rep-utilization': R.Utilization, 'rep-cleaning': R.Cleaning, 'rep-tasks': R.Tasks, 'rep-battery': R.Battery, 'rep-uptime': R.Uptime,
   'rep-faults': R.Faults, 'rep-coverage': R.Coverage, 'rep-robots': R.Robots, 'rep-schedule': R.Schedule,
-  components: Components, water: Water, contracts: Contracts, 'data-map': DataMap,
+  components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots,
 };
 
 /** The fleet dashboard. Only mounted once signed in, so fleet data is not loaded for visitors. */
@@ -65,6 +67,7 @@ export default function App() {
         <Route path="tenants" element={<TenantList />} />
         <Route path="tenants/new" element={<TenantNew />} />
         <Route path="tenants/:tenantId" element={<TenantDetail />} />
+        <Route path="robots" element={<RobotMaster />} />
         <Route path="*" element={<Navigate to="tenants" replace />} />
       </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />

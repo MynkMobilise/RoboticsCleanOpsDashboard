@@ -32,8 +32,11 @@ Then run the frontend with `VITE_API_MODE=http` and sign in at `/admin/login`.
 ## Super admin console
 
 `/admin/tenants` (super admins only): list tenants, add a tenant together with its tenant admin,
-and manage each tenant's users (add, make admin, deactivate, reset password, suspend tenant).
-In mock mode it runs on a browser store seeded with one demo tenant; sign in at `/admin/login` with any email.
+and manage each tenant's users (invite by email, make admin, deactivate, reset password, suspend tenant).
+`/admin/robots` is the robot master: add robots by serial number (one or many) and give them to tenants.
+Tenant admins then add their sites and map robots to sites under **Setup → Sites & robots** (`/my-sites`).
+In mock mode it runs on a browser store seeded with one demo tenant, 2 sites and 8 robots; sign in at `/admin/login` with any email,
+or at `/login` as `manager@demo.test` (demo tenant admin) with any 8+ character password.
 
 ## Scope assumptions
 

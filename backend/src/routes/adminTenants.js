@@ -6,6 +6,7 @@ import { prisma } from '../db.js';
 import { hashPassword, requireRole, requireUser } from '../auth.js';
 import { conflict, intParam, notFound } from '../lib/http.js';
 import { emailAccessLink } from '../lib/tokens.js';
+import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
 import { listQuery, tenantCreateBody, tenantUpdateBody, userCreateBody, userUpdateBody } from '../lib/schemas.js';
 
 export const adminTenantsRouter = Router();
@@ -29,6 +30,8 @@ function tenantView(t) {
     createdAt: t.createdAt, updatedAt: t.updatedAt,
     createdBy: t.createdBy ? { id: t.createdBy.id, name: t.createdBy.name } : null,
     userCount: users.length,
+    robotCount: t._count?.robots ?? 0,
+    siteCount: t._count?.sites ?? 0,
     activeUserCount: users.filter((u) => u.status === 'ACTIVE').length,
     pendingInvites: users.filter((u) => u.passwordHash === null).length,
     admins: users.filter((u) => u.role === 'TENANT_ADMIN').map((u) => ({ id: u.id, name: u.name, email: u.email, status: u.status })),
@@ -40,7 +43,7 @@ const byRoleThenName = (a, b) => (a.role === b.role ? a.name.localeCompare(b.nam
 async function loadTenant(id, db = prisma) {
   const t = await db.tenant.findUnique({
     where: { id },
-    include: { users: { select: USER_FIELDS }, createdBy: { select: { id: true, name: true } } },
+    include: { users: { select: USER_FIELDS }, createdBy: { select: { id: true, name: true } }, _count: { select: { robots: true, sites: true } } },
   });
   if (!t) throw notFound('Tenant not found.');
   return t;
@@ -71,7 +74,7 @@ adminTenantsRouter.get('/', async (req, res) => {
   const [rows, byStatus, userTotal] = await Promise.all([
     prisma.tenant.findMany({
       where, orderBy: { createdAt: 'desc' },
-      include: { users: { select: { id: true, name: true, email: true, role: true, status: true, passwordHash: true } } },
+      include: { users: { select: { id: true, name: true, email: true, role: true, status: true, passwordHash: true } }, _count: { select: { robots: true, sites: true } } },
     }),
     prisma.tenant.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.user.count({ where: { tenantId: { not: null } } }),
@@ -186,4 +189,15 @@ adminTenantsRouter.get('/:tenantId/emails', async (req, res) => {
     select: { id: true, toEmail: true, template: true, subject: true, status: true, error: true, createdAt: true, userId: true },
   });
   res.json({ emails });
+});
+
+/** The tenant's robots and sites, for the super admin's tenant page. */
+adminTenantsRouter.get('/:tenantId/robots', async (req, res) => {
+  const tenantId = intParam(req.params.tenantId, 'tenant');
+  await loadTenant(tenantId);
+  const [robots, sites] = await Promise.all([
+    prisma.robot.findMany({ where: { tenantId }, include: ROBOT_INCLUDE, orderBy: { serialNo: 'asc' } }),
+    prisma.site.findMany({ where: { tenantId }, include: { _count: { select: { robots: true } } }, orderBy: { name: 'asc' } }),
+  ]);
+  res.json({ robots: robots.map(robotView), sites: sites.map((s) => ({ id: s.id, name: s.name, city: s.city, status: s.status, robotCount: s._count.robots })) });
 });

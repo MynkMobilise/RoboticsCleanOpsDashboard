@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../../admin/adminApi.js';
 import { useAdmin, usePage } from '../../admin/AdminLayout.jsx';
-import { AccessChoice, AccessNotice, Modal, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
+import { AccessChoice, AccessNotice, Modal, RobotStatusBadge, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
 import { Field, FormError, isEmail } from '../../auth/AuthShell.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
@@ -114,6 +114,7 @@ export function TenantDetail() {
           <div><span>Address</span><b>{t.address || '—'}</b></div>
           <div><span>Fleet size</span><b>{fleetLabel(t.fleetSize)}</b></div>
           <div><span>Users</span><b>{t.activeUserCount} active of {t.userCount}</b></div>
+          <div><span>Robots</span><b>{t.robotCount ?? 0} at {t.siteCount ?? 0} site{t.siteCount === 1 ? '' : 's'}</b></div>
         </div>
       </Card>
 
@@ -121,6 +122,8 @@ export function TenantDetail() {
         extra={<button className="btn pri" onClick={() => setDlg({ kind: 'add' })}><Icon n="plus" />Add user</button>}>
         <DataTable cols={cols} rows={users} className="atable" />
       </Card>
+
+      <TenantRobots t={t} toast={toast} onChange={reload} />
 
       <RecentEmails tenantId={t.id} refresh={emailsKey + (creds ? 1 : 0)} />
 
@@ -296,5 +299,83 @@ function RecentEmails({ tenantId, refresh }) {
     <Card title="Recent emails" sub="Invites and password emails sent to this tenant’s users">
       <DataTable cols={cols} rows={rows} className="atable" />
     </Card>
+  );
+}
+
+function TenantRobots({ t, toast, onChange }) {
+  const [data, setData] = useState(null);
+  const [giving, setGiving] = useState(false);
+  const [busy, setBusy] = useState(0);
+  const load = useCallback(() => adminApi.tenantRobots(t.id).then(setData, () => setData({ robots: [], sites: [] })), [t.id]);
+  useEffect(() => { load(); }, [load]);
+  if (!data) return null;
+
+  async function takeBack(r) {
+    setBusy(r.id);
+    try { await adminApi.assignRobots([r.id], null); toast(`${r.serialNo} back in stock`); await load(); onChange(); }
+    catch (e) { toast(e.message); }
+    setBusy(0);
+  }
+  const cols = [
+    { h: 'Robot', f: (r) => <div className="acell"><b className="mono-b">{r.serialNo}</b><small>{r.name || r.model}</small></div> },
+    { h: 'Site', f: (r) => r.site?.name || <span className="amuted">Not mapped yet</span> },
+    { h: 'Status', f: (r) => <RobotStatusBadge s={r.status} /> },
+    { h: 'Given on', f: (r) => fmtDate(r.assignedAt) },
+    { h: 'Actions', f: (r) => <button className="btn sm" disabled={!!busy} onClick={() => takeBack(r)}>Take back</button> },
+  ];
+  const unmapped = data.robots.filter((r) => !r.siteId).length;
+  return (
+    <Card title="Robots" sub={`${data.robots.length} robot${data.robots.length === 1 ? '' : 's'} · ${data.sites.length} site${data.sites.length === 1 ? '' : 's'} set up by the tenant admin${unmapped ? ` · ${unmapped} not mapped to a site yet` : ''}`}
+      extra={(
+        <div className="aacts">
+          <Link className="btn" to={`/admin/robots?tenant=${t.id}`}>Open in robot master</Link>
+          <button className="btn pri" disabled={t.status !== 'ACTIVE'} onClick={() => setGiving(true)}><Icon n="plus" />Give robots</button>
+        </div>
+      )}>
+      <DataTable cols={cols} rows={data.robots} className="atable" />
+      {giving && <GiveRobots t={t} onClose={() => setGiving(false)} onSaved={async (n) => { setGiving(false); toast(`${n} robot${n > 1 ? 's' : ''} given to ${t.name}`); await load(); onChange(); }} />}
+    </Card>
+  );
+}
+
+function GiveRobots({ t, onClose, onSaved }) {
+  const [stock, setStock] = useState(null);
+  const [sel, setSel] = useState(() => new Set());
+  const [q, setQ] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { adminApi.listRobots({ tenant: 'none' }).then((d) => setStock(d.robots.filter((r) => r.status !== 'RETIRED')), (e) => setErr(e.message)); }, []);
+  const shown = (stock || []).filter((r) => !q || r.serialNo.includes(q.trim().toUpperCase()));
+  const toggle = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  async function go() {
+    setBusy(true);
+    try { const r = await adminApi.assignRobots([...sel], t.id); await onSaved(r.changed); } catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return (
+    <Modal title="Give robots" sub={`From stock to ${t.name}`} onClose={onClose} wide>
+      <FormError msg={err} />
+      {!stock ? <p className="amuted">Loading robots in stock…</p> : !stock.length ? (
+        <p className="anote">No robots in stock. Add them in the <Link to="/admin/robots">robot master</Link> first.</p>
+      ) : (
+        <>
+          <div className="atools">
+            <label className="asearch"><Icon n="target" /><input type="search" placeholder="Filter by serial number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter robots" /></label>
+            <button className="btn sm" onClick={() => setSel(new Set(shown.map((r) => r.id)))}>Select all {shown.length}</button>
+          </div>
+          <div className="apick">
+            {shown.map((r) => (
+              <label key={r.id} className={sel.has(r.id) ? 'on' : ''}>
+                <input type="checkbox" checked={sel.has(r.id)} onChange={() => toggle(r.id)} />
+                <span><b className="mono-b">{r.serialNo}</b><small>{r.model}{r.warrantyUntil ? ` · warranty to ${fmtDate(r.warrantyUntil)}` : ''}</small></span>
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="aform-acts">
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn pri" disabled={busy || !sel.size} onClick={go}>{busy ? 'Saving…' : `Give ${sel.size || ''} robot${sel.size === 1 ? '' : 's'}`}</button>
+      </div>
+    </Modal>
   );
 }

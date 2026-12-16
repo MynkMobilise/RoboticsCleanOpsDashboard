@@ -9,9 +9,10 @@ const now = () => new Date().toISOString();
 function seed() {
   const t = '2026-11-02T09:30:00.000Z';
   return {
-    seq: { tenant: 1, user: 3, email: 0 },
+    seq: { tenant: 1, user: 3, email: 0, site: 2, robot: 8, event: 0 },
     tokens: [],
     emails: [],
+    ...seedRobots(t),
     tenants: [{ id: 1, name: 'Demo Facilities Pvt Ltd', code: 'demo', contactEmail: 'manager@demo.test', contactPhone: '+91 98100 00000',
       address: 'Tower B, Cyber City', city: 'Gurugram', fleetSize: '6-20', status: 'ACTIVE', createdById: null, createdAt: t, updatedAt: t }],
     users: [
@@ -22,11 +23,26 @@ function seed() {
   };
 }
 
+/** Two sites for the demo tenant and 8 robots: 5 given to the demo tenant, 3 still in stock. */
+function seedRobots(t) {
+  const site = (id, name, city, floors) => ({ id, tenantId: 1, name, code: null, address: null, city, floors, contactName: null, contactPhone: null, status: 'ACTIVE', createdAt: t, updatedAt: t });
+  const robot = (i, tenantId, siteId) => ({
+    id: i, serialNo: `C40-2410-${String(i).padStart(3, '0')}`, name: null, manufacturer: 'Keenon', model: 'KLEENBOT C40', keenonDeviceId: null,
+    purchaseDate: '2026-10-15', warrantyUntil: '2027-10-14', notes: null, status: 'ACTIVE', tenantId, siteId, assignedAt: tenantId ? t : null, createdAt: t, updatedAt: t,
+  });
+  return {
+    sites: [site(1, 'Cyber Hub Tower B', 'Gurugram', 14), site(2, 'Ambience Mall', 'Gurugram', 4)],
+    robots: [robot(1, 1, 1), robot(2, 1, 1), robot(3, 1, 1), robot(4, 1, 2), robot(5, 1, null), robot(6, null, null), robot(7, null, null), robot(8, null, null)],
+    robotEvents: [],
+  };
+}
+
 export function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (d?.tenants && d?.users) {
       d.tokens ??= []; d.emails ??= []; d.seq.email ??= 0;
+      if (!d.robots) { Object.assign(d, seedRobots(d.tenants[0]?.createdAt || now())); Object.assign(d.seq, { site: 2, robot: 8, event: 0 }); }
       for (const u of d.users) u.hasPassword ??= true;
       return d;
     }

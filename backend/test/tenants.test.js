@@ -22,6 +22,7 @@ async function call(method, path, body, { useCookie = true } = {}) {
 
 before(async () => {
   if (process.env.ALLOW_TEST_DB_WIPE !== '1') throw new Error('Refusing to wipe tables: set ALLOW_TEST_DB_WIPE=1 and use a throwaway DATABASE_URL.');
+  await prisma.robotAssignment.deleteMany(); await prisma.robot.deleteMany(); await prisma.site.deleteMany();
   await prisma.tenant.updateMany({ data: { createdById: null } });
   await prisma.user.deleteMany();
   await prisma.tenant.deleteMany();

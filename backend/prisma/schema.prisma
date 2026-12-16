@@ -44,8 +44,11 @@ model Tenant {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  users  User[]     @relation("TenantUsers")
-  emails EmailLog[]
+  users       User[]            @relation("TenantUsers")
+  emails      EmailLog[]
+  sites       Site[]
+  robots      Robot[]
+  robotEvents RobotAssignment[]
 
   @@index([status])
   @@map("tenants")
@@ -67,9 +70,12 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  tenantsCreated Tenant[]    @relation("TenantCreatedBy")
+  tenantsCreated Tenant[]          @relation("TenantCreatedBy")
   tokens         UserToken[]
   emails         EmailLog[]
+  sitesCreated   Site[]            @relation("SiteCreatedBy")
+  robotsCreated  Robot[]           @relation("RobotCreatedBy")
+  robotEvents    RobotAssignment[]
 
   @@index([tenantId, role])
   @@map("users")
@@ -120,4 +126,95 @@ model EmailLog {
   @@index([tenantId])
   @@index([createdAt])
   @@map("email_logs")
+}
+
+enum SiteStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// A building or campus of a tenant where robots work. Managed by the tenant admin.
+model Site {
+  id           Int        @id @default(autoincrement())
+  tenantId     Int        @map("tenant_id")
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name         String     @db.VarChar(120)
+  code         String?    @db.VarChar(32)
+  address      String?    @db.VarChar(255)
+  city         String?    @db.VarChar(100)
+  floors       Int?
+  contactName  String?    @map("contact_name") @db.VarChar(120)
+  contactPhone String?    @map("contact_phone") @db.VarChar(20)
+  status       SiteStatus @default(ACTIVE)
+  createdById  Int?       @map("created_by_id")
+  createdBy    User?      @relation("SiteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  robots      Robot[]
+  robotEvents RobotAssignment[]
+
+  @@unique([tenantId, name])
+  @@map("sites")
+}
+
+enum RobotStatus {
+  ACTIVE
+  MAINTENANCE
+  RETIRED
+}
+
+/// Robot master: every physical robot. The super admin assigns it to a tenant; the tenant admin maps it to a site.
+model Robot {
+  id             Int         @id @default(autoincrement())
+  serialNo       String      @unique @map("serial_no") @db.VarChar(64)
+  name           String?     @db.VarChar(120)
+  manufacturer   String      @default("Keenon") @db.VarChar(60)
+  model          String      @default("KLEENBOT C40") @db.VarChar(60)
+  /// Device ID in the Keenon cloud API, used later to pull live data.
+  keenonDeviceId String?     @unique @map("keenon_device_id") @db.VarChar(64)
+  purchaseDate   DateTime?   @map("purchase_date") @db.Date
+  warrantyUntil  DateTime?   @map("warranty_until") @db.Date
+  notes          String?     @db.VarChar(500)
+  status         RobotStatus @default(ACTIVE)
+  tenantId       Int?        @map("tenant_id")
+  tenant         Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  siteId         Int?        @map("site_id")
+  site           Site?       @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  assignedAt     DateTime?   @map("assigned_at")
+  createdById    Int?        @map("created_by_id")
+  createdBy      User?       @relation("RobotCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  events RobotAssignment[]
+
+  @@index([tenantId])
+  @@index([siteId])
+  @@map("robots")
+}
+
+enum RobotAction {
+  ASSIGNED_TENANT
+  UNASSIGNED_TENANT
+  MAPPED_SITE
+  UNMAPPED_SITE
+}
+
+/// History of who gave which robot to which tenant and site, and when.
+model RobotAssignment {
+  id        Int         @id @default(autoincrement())
+  robotId   Int         @map("robot_id")
+  robot     Robot       @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  action    RobotAction
+  tenantId  Int?        @map("tenant_id")
+  tenant    Tenant?     @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  siteId    Int?        @map("site_id")
+  site      Site?       @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  byUserId  Int?        @map("by_user_id")
+  byUser    User?       @relation(fields: [byUserId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([robotId])
+  @@map("robot_assignments")
 }

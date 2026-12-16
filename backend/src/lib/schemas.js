@@ -82,3 +82,53 @@ export const listQuery = z.object({
   q: z.preprocess(blank, str(100).optional()),
   status: z.preprocess(blank, z.enum(['ACTIVE', 'SUSPENDED']).optional()),
 });
+
+// ---- robot master and sites ----------------------------------------------
+const nul = (v) => (typeof v === 'string' && v.trim() === '' ? null : v);
+const date = z.preprocess((v) => (v === '' ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.').nullable().optional());
+const serialNo = z.string().trim().toUpperCase().min(3, 'Enter the serial number.').max(64).regex(/^[A-Z0-9._/-]+$/, 'Use letters, digits, dots, dashes or slashes.');
+const id = z.coerce.number().int().positive();
+
+const robotFields = {
+  name: z.preprocess(nul, str(120).nullable().optional()),
+  manufacturer: z.preprocess(blank, str(60).optional()),
+  model: z.preprocess(blank, str(60).optional()),
+  keenonDeviceId: z.preprocess(nul, str(64).nullable().optional()),
+  purchaseDate: date,
+  warrantyUntil: date,
+  notes: z.preprocess(nul, str(500).nullable().optional()),
+};
+
+export const robotCreateBody = z.object({ serialNo, ...robotFields, tenantId: z.preprocess(nul, id.nullable().optional()) });
+
+/** Several robots at once: one serial number per entry, shared model and optional tenant. */
+export const robotBulkBody = z.object({
+  serialNos: z.array(serialNo).min(1, 'Enter at least one serial number.').max(200),
+  manufacturer: robotFields.manufacturer, model: robotFields.model, purchaseDate: date, warrantyUntil: date,
+  tenantId: z.preprocess(nul, id.nullable().optional()),
+});
+
+export const robotUpdateBody = z.object({ serialNo: serialNo.optional(), ...robotFields, status: z.enum(['ACTIVE', 'MAINTENANCE', 'RETIRED']).optional() });
+
+export const robotAssignBody = z.object({ robotIds: z.array(id).min(1).max(500), tenantId: id.nullable() });
+
+export const robotListQuery = z.object({
+  q: z.preprocess(blank, str(100).optional()),
+  status: z.preprocess(blank, z.enum(['ACTIVE', 'MAINTENANCE', 'RETIRED']).optional()),
+  /** a tenant id, or "none" for robots not given to any tenant */
+  tenant: z.preprocess(blank, z.union([z.literal('none'), id]).optional()),
+});
+
+export const siteBody = z.object({
+  name: name(120),
+  code: z.preprocess(nul, str(32).nullable().optional()),
+  address: z.preprocess(nul, str(255).nullable().optional()),
+  city: z.preprocess(nul, str(100).nullable().optional()),
+  floors: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().int().min(1).max(200).nullable().optional()),
+  contactName: z.preprocess(nul, str(120).nullable().optional()),
+  contactPhone: phoneNullable,
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+});
+export const siteUpdateBody = siteBody.partial();
+
+export const robotMapBody = z.object({ robotIds: z.array(id).min(1).max(500), siteId: id.nullable() });

@@ -2,7 +2,7 @@
 
 Node.js (20.6+) + Express 5 API with MySQL and Prisma 6 (schema + migrations).
 
-Built so far: sign-in (session cookie), tenant self-signup, and the super admin APIs for tenants and their users
+Built so far: sign-in (session cookie), tenant self-signup, super admin APIs for tenants and their users, invite and password emails, the robot master, and tenant sites with robot-to-site mapping
 (see [../docs/api-contract.md](../docs/api-contract.md)). Fleet data from the Keenon API is still to come.
 
 ## Data model (`prisma/schema.prisma`)
@@ -14,6 +14,10 @@ Built so far: sign-in (session cookie), tenant self-signup, and the super admin 
 
 | `user_tokens` | `id` INT, `user_id` INT → users, `purpose` INVITE/RESET, `token_hash` (SHA-256, the raw token is only in the email), `expires_at`, `used_at` |
 | `email_logs` | `id` INT, `user_id` INT → users, `tenant_id` INT → tenants, `to_email`, `template`, `subject`, `status` SENT/FAILED/LOGGED, `error` |
+
+| `sites` | `id` INT, `tenant_id` INT → tenants, `name` (unique per tenant), address, city, floors, contact, `status` |
+| `robots` | `id` INT, `serial_no` (unique), manufacturer, model, `keenon_device_id` (unique, for the Keenon API later), purchase/warranty dates, `status` ACTIVE/MAINTENANCE/RETIRED, `tenant_id` INT → tenants, `site_id` INT → sites, `assigned_at` |
+| `robot_assignments` | `id` INT, `robot_id` INT → robots, `action`, `tenant_id` INT, `site_id` INT, `by_user_id` INT → users: history of every assignment |
 
 All primary keys are auto-increment integers and all foreign keys are integers. No UUIDs.
 
@@ -28,7 +32,7 @@ npm run db:seed               # creates the first super admin from SUPERADMIN_EM
 npm run dev                   # http://localhost:4000
 ```
 
-Then start the frontend with `VITE_API_MODE=http npm run dev` (it proxies `/api` to port 4000) and sign in at
+Then start the frontend with `VITE_API_MODE=http VITE_FLEET_MODE=mock npm run dev` (fleet data stays on sample data until the Keenon endpoints exist) (it proxies `/api` to port 4000) and sign in at
 `http://localhost:5173/admin/login`.
 
 ## Email

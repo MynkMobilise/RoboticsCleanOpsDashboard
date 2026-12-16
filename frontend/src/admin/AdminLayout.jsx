@@ -21,7 +21,7 @@ export function usePage(title, sub) {
 }
 
 const NAV = [
-  ['Platform', [['/admin/tenants', 'Tenants & users', 'users']]],
+  ['Platform', [['/admin/tenants', 'Tenants & users', 'users'], ['/admin/robots', 'Robot master', 'robot']]],
   ['Monitor', [['/overview', 'Fleet dashboard', 'grid']]],
 ];
 

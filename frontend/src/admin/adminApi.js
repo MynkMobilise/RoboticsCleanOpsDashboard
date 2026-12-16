@@ -28,6 +28,13 @@ const http = {
   updateUser: (tenantId, userId, b) => req('PATCH', `/admin/tenants/${tenantId}/users/${userId}`, b),
   emailLink: (tenantId, userId) => req('POST', `/admin/tenants/${tenantId}/users/${userId}/email-link`, {}),
   listEmails: (tenantId) => req('GET', `/admin/tenants/${tenantId}/emails`),
+  tenantRobots: (tenantId) => req('GET', `/admin/tenants/${tenantId}/robots`),
+  listRobots: ({ q = '', status = '', tenant = '' } = {}) => req('GET', `/admin/robots?${new URLSearchParams({ q, status, tenant })}`),
+  getRobot: (id) => req('GET', `/admin/robots/${id}`),
+  createRobot: (b) => req('POST', '/admin/robots', b),
+  bulkRobots: (b) => req('POST', '/admin/robots/bulk', b),
+  updateRobot: (id, b) => req('PATCH', `/admin/robots/${id}`, b),
+  assignRobots: (robotIds, tenantId) => req('POST', '/admin/robots/assign', { robotIds, tenantId }),
 };
 
 // ---- mock: mirrors backend/src/routes/adminTenants.js ----------------------
@@ -42,6 +49,8 @@ function view(d, t) {
     ...t, createdBy: by ? { id: by.id, name: by.name } : null,
     userCount: users.length, activeUserCount: users.filter((u) => u.status === 'ACTIVE').length,
     pendingInvites: users.filter((u) => !u.hasPassword).length,
+    robotCount: (d.robots || []).filter((r) => r.tenantId === t.id).length,
+    siteCount: (d.sites || []).filter((x) => x.tenantId === t.id).length,
     admins: users.filter((u) => u.role === 'TENANT_ADMIN').map(({ id, name, email, status }) => ({ id, name, email, status })),
   };
 }
@@ -147,5 +156,129 @@ const mock = {
     });
   },
 };
+
+// ---- mock robot master: mirrors backend/src/routes/adminRobots.js -----------
+export function robotView(d, r) {
+  const t = d.tenants.find((x) => x.id === r.tenantId);
+  const st = d.sites.find((x) => x.id === r.siteId);
+  return { ...r, tenant: t ? { id: t.id, name: t.name, code: t.code } : null, site: st ? { id: st.id, name: st.name } : null };
+}
+export function logEvent(d, nextId, now, robotId, action, tenantId, siteId) {
+  const by = meId();
+  d.robotEvents.push({ id: nextId('event'), robotId, action, tenantId, siteId, byUserId: by, createdAt: now });
+}
+const SERIAL_RE = /^[A-Z0-9._/-]{3,64}$/;
+function robotData(b) {
+  const out = {};
+  for (const k of ['name', 'manufacturer', 'model', 'keenonDeviceId', 'purchaseDate', 'warrantyUntil', 'notes', 'status']) if (b[k] !== undefined) out[k] = clean(b[k]);
+  if (out.manufacturer === null) delete out.manufacturer;
+  if (out.model === null) delete out.model;
+  return out;
+}
+function checkSerial(d, serialNo, exceptId) {
+  const s = serialNo.trim().toUpperCase();
+  if (!SERIAL_RE.test(s)) throw new ApiError(400, 'serialNo: Use letters, digits, dots, dashes or slashes.', { serialNo: 'Use letters, digits, dots, dashes or slashes.' });
+  if (d.robots.some((r) => r.serialNo === s && r.id !== exceptId)) throw new ApiError(409, 'A robot with this serial number is already in the robot master.', { serialNo: 'Already in the robot master.' });
+  return s;
+}
+
+Object.assign(mock, {
+  async tenantRobots(tenantId) {
+    await wait(250);
+    const d = load();
+    return {
+      robots: d.robots.filter((r) => r.tenantId === Number(tenantId)).map((r) => robotView(d, r)).sort((a, b) => a.serialNo.localeCompare(b.serialNo)),
+      sites: d.sites.filter((x) => x.tenantId === Number(tenantId)).map((x) => ({ id: x.id, name: x.name, city: x.city, status: x.status, robotCount: d.robots.filter((r) => r.siteId === x.id).length })),
+    };
+  },
+  async listRobots({ q = '', status = '', tenant = '' } = {}) {
+    await wait(300);
+    const d = load();
+    const s = q.trim().toLowerCase();
+    const rows = d.robots
+      .filter((r) => !status || r.status === status)
+      .filter((r) => !tenant || (tenant === 'none' ? !r.tenantId : r.tenantId === Number(tenant)))
+      .filter((r) => !s || [r.serialNo, r.name, r.keenonDeviceId, r.model].some((v) => (v || '').toLowerCase().includes(s)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+    const all = d.robots;
+    return {
+      robots: rows.map((r) => robotView(d, r)),
+      summary: { total: all.length, assigned: all.filter((r) => r.tenantId).length, unassigned: all.filter((r) => !r.tenantId && r.status !== 'RETIRED').length,
+        maintenance: all.filter((r) => r.status === 'MAINTENANCE').length, retired: all.filter((r) => r.status === 'RETIRED').length },
+    };
+  },
+  async getRobot(id) {
+    await wait(250);
+    const d = load();
+    const r = d.robots.find((x) => x.id === Number(id));
+    if (!r) throw new ApiError(404, 'Robot not found.');
+    const name = (arr, i) => { const x = arr.find((y) => y.id === i); return x ? { id: x.id, name: x.name } : null; };
+    return { robot: robotView(d, r), history: d.robotEvents.filter((e) => e.robotId === r.id).sort((a, b) => b.id - a.id)
+      .map((e) => ({ ...e, tenant: name(d.tenants, e.tenantId), site: name(d.sites, e.siteId), byUser: name(d.users, e.byUserId) })) };
+  },
+  async createRobot(b) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      const serialNo = checkSerial(d, b.serialNo || '');
+      const tenantId = b.tenantId ? Number(b.tenantId) : null;
+      if (tenantId) findTenant(d, tenantId);
+      const r = { id: nextId('robot'), serialNo, name: null, manufacturer: 'Keenon', model: 'KLEENBOT C40', keenonDeviceId: null, purchaseDate: null, warrantyUntil: null,
+        notes: null, status: 'ACTIVE', ...robotData(b), tenantId, siteId: null, assignedAt: tenantId ? now : null, createdAt: now, updatedAt: now };
+      d.robots.push(r);
+      if (tenantId) logEvent(d, nextId, now, r.id, 'ASSIGNED_TENANT', tenantId, null);
+      return { robot: robotView(d, r) };
+    });
+  },
+  async bulkRobots(b) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      const serials = b.serialNos.map((x) => checkSerialFormat(x));
+      if (new Set(serials).size !== serials.length) throw new ApiError(400, 'The list has the same serial number more than once.');
+      const taken = serials.filter((x) => d.robots.some((r) => r.serialNo === x));
+      if (taken.length) throw new ApiError(409, `Already in the robot master: ${taken.join(', ')}`);
+      const tenantId = b.tenantId ? Number(b.tenantId) : null;
+      if (tenantId) findTenant(d, tenantId);
+      const out = serials.map((serialNo) => {
+        const r = { id: nextId('robot'), serialNo, name: null, manufacturer: clean(b.manufacturer) || 'Keenon', model: clean(b.model) || 'KLEENBOT C40', keenonDeviceId: null,
+          purchaseDate: clean(b.purchaseDate), warrantyUntil: clean(b.warrantyUntil), notes: null, status: 'ACTIVE', tenantId, siteId: null, assignedAt: tenantId ? now : null, createdAt: now, updatedAt: now };
+        d.robots.push(r);
+        if (tenantId) logEvent(d, nextId, now, r.id, 'ASSIGNED_TENANT', tenantId, null);
+        return robotView(d, r);
+      });
+      return { robots: out };
+    });
+  },
+  async updateRobot(id, b) {
+    await wait();
+    return tx((d, { now }) => {
+      const r = d.robots.find((x) => x.id === Number(id));
+      if (!r) throw new ApiError(404, 'Robot not found.');
+      if (b.serialNo) r.serialNo = checkSerial(d, b.serialNo, r.id);
+      Object.assign(r, robotData(b), { updatedAt: now });
+      return { robot: robotView(d, r) };
+    });
+  },
+  async assignRobots(robotIds, tenantId) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      const rs = robotIds.map((i) => d.robots.find((r) => r.id === Number(i)));
+      if (rs.some((r) => !r)) throw new ApiError(404, 'One or more robots were not found.');
+      if (tenantId) findTenant(d, tenantId);
+      if (tenantId && rs.some((r) => r.status === 'RETIRED')) throw new ApiError(409, 'Retired robots cannot be given to a tenant.');
+      const changing = rs.filter((r) => r.tenantId !== tenantId);
+      for (const r of changing) {
+        if (r.tenantId) logEvent(d, nextId, now, r.id, 'UNASSIGNED_TENANT', r.tenantId, r.siteId);
+        if (tenantId) logEvent(d, nextId, now, r.id, 'ASSIGNED_TENANT', tenantId, null);
+        Object.assign(r, { tenantId, siteId: null, assignedAt: tenantId ? now : null, updatedAt: now });
+      }
+      return { robots: rs.map((r) => robotView(d, r)), changed: changing.length };
+    });
+  },
+});
+function checkSerialFormat(x) {
+  const s = x.trim().toUpperCase();
+  if (!SERIAL_RE.test(s)) throw new ApiError(400, `"${x}" is not a valid serial number.`);
+  return s;
+}
 
 export const adminApi = MODE === 'http' ? http : mock;

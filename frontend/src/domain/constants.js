@@ -78,6 +78,9 @@ export const NAV = [
     ['water', 'Water tanks', 'Fresh water, sewage and dust bag levels', 'drop'],
     ['contracts', 'AMC and CMC contracts', 'Maintenance cover, validity and expiry', 'shield'],
   ]],
+  ['Setup', [
+    ['my-sites', 'Sites & robots', 'Your sites and which robots work at each', 'pin'],
+  ]],
   ['Build', [
     ['data-map', 'API data mapping', 'Which Keenon fields feed which widget', 'plug'],
   ]],

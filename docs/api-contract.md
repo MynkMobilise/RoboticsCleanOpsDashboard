@@ -117,6 +117,44 @@ the frontend calls them from `frontend/src/admin/adminApi.js`.
   "status": "ACTIVE", "hasPassword": false, "lastLoginAt": null, "createdAt": "…", "updatedAt": "…" }   // hasPassword false = invite pending
 ```
 
+## Robot master (super admin)
+
+Super admin session required. `backend/src/routes/adminRobots.js`, called from `frontend/src/admin/adminApi.js`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/admin/robots?q=&status=ACTIVE\|MAINTENANCE\|RETIRED&tenant=<id>\|none` | | `{ robots: Robot[], summary: { total, assigned, unassigned, maintenance, retired } }` |
+| POST | `/api/admin/robots` | `{ serialNo, name?, manufacturer?, model?, keenonDeviceId?, purchaseDate?, warrantyUntil?, notes?, tenantId? }` | `{ robot }` (201) |
+| POST | `/api/admin/robots/bulk` | `{ serialNos: [], manufacturer?, model?, purchaseDate?, warrantyUntil?, tenantId? }` | `{ robots }` (201); all or nothing |
+| GET | `/api/admin/robots/:robotId` | | `{ robot, history }` |
+| PATCH | `/api/admin/robots/:robotId` | any robot field, `status` | `{ robot }` |
+| POST | `/api/admin/robots/assign` | `{ robotIds: [], tenantId: <id> \| null }` | `{ robots, changed }`; null takes robots back to stock |
+| GET | `/api/admin/tenants/:tenantId/robots` | | `{ robots, sites }` |
+
+- Serial numbers are stored upper case and are unique. Dates are `YYYY-MM-DD`. Defaults: Keenon, KLEENBOT C40.
+- Giving a robot to a tenant (or taking it back) clears its site. Retired robots cannot be given to a tenant.
+- Every change is recorded in `robot_assignments` (ASSIGNED_TENANT, UNASSIGNED_TENANT, MAPPED_SITE, UNMAPPED_SITE) with who did it.
+
+## Sites and robots (tenant)
+
+Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` can write (403 otherwise). `backend/src/routes/tenantSetup.js`, called from `frontend/src/tenant/tenantApi.js`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/tenant/sites` | | `{ sites }` with `robotCount` |
+| POST | `/api/tenant/sites` | `{ name, code?, address?, city?, floors?, contactName?, contactPhone?, status? }` | `{ site }` (201); names unique per tenant |
+| PATCH | `/api/tenant/sites/:siteId` | any site field | `{ site }` |
+| GET | `/api/tenant/robots` | | `{ robots }`: only this tenant's robots |
+| POST | `/api/tenant/robots/map` | `{ robotIds: [], siteId: <id> \| null }` | `{ robots, changed }` |
+
+```jsonc
+// Robot
+{ "id": 7, "serialNo": "C40-2412-101", "name": null, "manufacturer": "Keenon", "model": "KLEENBOT C40", "keenonDeviceId": null,
+  "purchaseDate": "2026-12-01", "warrantyUntil": "2027-11-30", "notes": null, "status": "ACTIVE",
+  "tenantId": 3, "tenant": { "id": 3, "name": "Skyline Malls", "code": "skyline-malls" }, "siteId": 2, "site": { "id": 2, "name": "Skyline Mall Noida" },
+  "assignedAt": "…", "createdAt": "…", "updatedAt": "…" }
+```
+
 ## Open items (from the BRD)
 
 - Keenon API access and field names for cleaning logs, faults and component counters.
