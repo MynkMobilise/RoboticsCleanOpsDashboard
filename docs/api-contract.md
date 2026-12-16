@@ -142,6 +142,28 @@ Super admin session required. `backend/src/routes/adminRobots.js`, called from `
 - Giving a robot to a tenant (or taking it back) clears its site. Retired robots cannot be given to a tenant.
 - Every change is recorded in `robot_assignments` (ASSIGNED_TENANT, UNASSIGNED_TENANT, MAPPED_SITE, UNMAPPED_SITE) with who did it.
 
+## Platform overview (super admin)
+
+`GET /api/admin/overview` (SUPER_ADMIN only) feeds the super admin home page at `/admin/overview`.
+
+```json
+{
+  "tenants": { "total": 6, "active": 6, "suspended": 0 },
+  "robots": { "total": 10, "assigned": 8, "inStock": 2, "unmapped": 5, "maintenance": 1, "retired": 0 },
+  "users": { "total": 7, "pendingInvites": 2 },
+  "sites": { "total": 2 },
+  "perTenant": [{ "id": 109, "name": "Acme Facilities", "code": "acme", "status": "ACTIVE", "robots": 5, "mapped": 3, "sites": 2, "users": 2 }],
+  "warrantyExpiring": [{ "id": 299, "serialNo": "C40-2412-009", "warrantyUntil": "2027-01-05", "tenant": null }],
+  "recentActivity": [{ "id": 1, "action": "MAPPED_SITE", "createdAt": "…", "robot": { "id": 293, "serialNo": "C40-2412-003" }, "tenant": { "id": 109, "name": "Acme Facilities" }, "site": { "id": 5, "name": "DLF Mall of India" }, "byUser": { "id": 238, "name": "Ravi Kumar" } }],
+  "newestTenants": [{ "id": 114, "name": "Orbit Tech Park", "code": "orbit", "status": "ACTIVE", "createdAt": "…" }]
+}
+```
+
+- `unmapped`: robots given to a tenant with no site. `inStock`: no tenant and not retired.
+- `perTenant` lists tenants that have robots, sites or users, most robots first.
+- `warrantyExpiring`: warranty ends within 60 days (or has ended), retired robots left out, up to 20.
+- `recentActivity`: the last 12 robot assignment events. Online/offline counts come with the Keenon API.
+
 ## Sites and robots (tenant)
 
 Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` can write (403 otherwise). `backend/src/routes/tenantSetup.js`, called from `frontend/src/tenant/tenantApi.js`.

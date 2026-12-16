@@ -18,6 +18,7 @@ import { TenantList } from './views/admin/TenantList.jsx';
 import { TenantNew } from './views/admin/TenantNew.jsx';
 import { TenantDetail } from './views/admin/TenantDetail.jsx';
 import { RobotMaster } from './views/admin/RobotMaster.jsx';
+import { Overview as AdminOverview } from './views/admin/Overview.jsx';
 import { SitesRobots } from './views/setup/SitesRobots.jsx';
 
 const ROUTES = {
@@ -63,12 +64,13 @@ export default function App() {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/set-password" element={<SetPassword />} />
       <Route path="/admin" element={<RequireAuth><SuperAdminOnly><AdminLayout /></SuperAdminOnly></RequireAuth>}>
-        <Route index element={<Navigate to="tenants" replace />} />
+        <Route index element={<Navigate to="overview" replace />} />
+        <Route path="overview" element={<AdminOverview />} />
         <Route path="tenants" element={<TenantList />} />
         <Route path="tenants/new" element={<TenantNew />} />
         <Route path="tenants/:tenantId" element={<TenantDetail />} />
         <Route path="robots" element={<RobotMaster />} />
-        <Route path="*" element={<Navigate to="tenants" replace />} />
+        <Route path="*" element={<Navigate to="overview" replace />} />
       </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
     </Routes>

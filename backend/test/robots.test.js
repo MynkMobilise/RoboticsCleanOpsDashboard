@@ -129,6 +129,20 @@ test('robot list pages', async () => {
   assert.equal(new Set([...p1.body.robots, ...p2.body.robots].map((r) => r.id)).size, 6);
 });
 
+test('platform overview counts tenants, robots and unmapped robots', async () => {
+  const o = await call('root', 'GET', '/admin/overview');
+  assert.equal(o.status, 200, JSON.stringify(o.body));
+  assert.equal(o.body.tenants.total, 2);
+  assert.equal(o.body.robots.total, 6);
+  assert.equal(o.body.robots.retired, 1);
+  assert.equal(o.body.robots.assigned + o.body.robots.inStock + 1, 6);
+  const acmeRow = o.body.perTenant.find((t) => t.code === 'acme');
+  assert.equal(acmeRow.sites, 2);
+  assert.ok(acmeRow.mapped <= acmeRow.robots);
+  assert.ok(o.body.recentActivity.length > 0);
+  assert.equal((await call('priya', 'GET', '/admin/overview')).status, 403);
+});
+
 test('only robots in stock can be deleted', async () => {
   assert.equal((await call('root', 'DELETE', `/admin/robots/${ids[2]}`)).status, 409);
   const free = (await prisma.robot.findUnique({ where: { serialNo: 'C40-0001' } })).id;

@@ -42,6 +42,7 @@ const http = {
   bulkRobots: (b) => req('POST', '/admin/robots/bulk', b),
   updateRobot: (id, b) => req('PATCH', `/admin/robots/${id}`, b),
   assignRobots: (robotIds, tenantId) => req('POST', '/admin/robots/assign', { robotIds, tenantId }),
+  overview: () => req('GET', '/admin/overview'),
 };
 
 // ---- mock: mirrors backend/src/routes/adminTenants.js ----------------------
@@ -335,5 +336,39 @@ function checkSerialFormat(x) {
   if (!SERIAL_RE.test(s)) throw new ApiError(400, `"${x}" is not a valid serial number.`);
   return s;
 }
+
+// ---- mock overview: mirrors backend/src/routes/adminOverview.js ------------
+mock.overview = async () => {
+  await wait(250);
+  const d = load();
+  const soon = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
+  const rs = d.robots || [];
+  const tu = d.users.filter((u) => u.tenantId);
+  const cnt = (rows, id) => rows.filter((r) => r.tenantId === id).length;
+  const ref = (t) => (t ? { id: t.id, name: t.name } : null);
+  const T = (id) => d.tenants.find((t) => t.id === id);
+  return {
+    tenants: { total: d.tenants.length, active: d.tenants.filter((t) => t.status === 'ACTIVE').length, suspended: d.tenants.filter((t) => t.status === 'SUSPENDED').length },
+    robots: {
+      total: rs.length, assigned: rs.filter((r) => r.tenantId).length, inStock: rs.filter((r) => !r.tenantId && r.status !== 'RETIRED').length,
+      unmapped: rs.filter((r) => r.tenantId && !r.siteId).length, maintenance: rs.filter((r) => r.status === 'MAINTENANCE').length, retired: rs.filter((r) => r.status === 'RETIRED').length,
+    },
+    users: { total: tu.length, pendingInvites: tu.filter((u) => !u.hasPassword && u.status === 'ACTIVE').length },
+    sites: { total: (d.sites || []).length },
+    perTenant: d.tenants
+      .map((t) => ({ id: t.id, name: t.name, code: t.code, status: t.status, robots: cnt(rs, t.id), mapped: rs.filter((r) => r.tenantId === t.id && r.siteId).length, sites: cnt(d.sites || [], t.id), users: cnt(tu, t.id) }))
+      .filter((t) => t.robots || t.sites || t.users)
+      .sort((a, b) => b.robots - a.robots || a.name.localeCompare(b.name)),
+    warrantyExpiring: rs.filter((r) => r.warrantyUntil && r.warrantyUntil <= soon && r.status !== 'RETIRED')
+      .sort((a, b) => a.warrantyUntil.localeCompare(b.warrantyUntil)).slice(0, 20)
+      .map((r) => ({ id: r.id, serialNo: r.serialNo, warrantyUntil: r.warrantyUntil, tenant: ref(T(r.tenantId)) })),
+    recentActivity: [...(d.robotEvents || [])].sort((a, b) => b.id - a.id).slice(0, 12).map((e) => {
+      const r = rs.find((x) => x.id === e.robotId); const st = (d.sites || []).find((x) => x.id === e.siteId); const u = d.users.find((x) => x.id === e.byUserId);
+      return { id: e.id, action: e.action, createdAt: e.createdAt, robot: r ? { id: r.id, serialNo: r.serialNo } : null, tenant: ref(T(e.tenantId)), site: st ? { id: st.id, name: st.name } : null, byUser: u ? { id: u.id, name: u.name } : null };
+    }),
+    newestTenants: [...d.tenants].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id).slice(0, 5)
+      .map(({ id, name, code, status, createdAt }) => ({ id, name, code, status, createdAt })),
+  };
+};
 
 export const adminApi = MODE === 'http' ? http : mock;
