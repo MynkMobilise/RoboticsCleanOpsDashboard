@@ -3,7 +3,7 @@
 //   http:           the Express backend, see docs/api-contract.md ("Auth").
 // The backend is expected to set an httpOnly session cookie; the UI keeps only the profile it gets back.
 
-import { tx } from '../mock/db.js';
+import { load, tx } from '../mock/db.js';
 
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -38,6 +38,7 @@ function mockLogin(email, password, superAdmin) {
       if (superAdmin) return session({ id: 0, name: nameFromEmail(email), email, role: 'SUPER_ADMIN' }, null);
       return session({ id: 0, name: nameFromEmail(email), email, role: 'TENANT_USER' }, d.tenants.find((t) => t.code === 'demo') || d.tenants[0]);
     }
+    if (!u.hasPassword) throw new Error('Your account is not set up yet. Use the link in your invite email, or ask your admin to resend it.');
     if ((u.role === 'SUPER_ADMIN') !== superAdmin) throw new Error(superAdmin ? 'This is not a super admin account. Use tenant sign in.' : 'Super admins sign in at /admin/login.');
     const t = d.tenants.find((x) => x.id === u.tenantId) || null;
     if (u.status !== 'ACTIVE') throw new Error('Your account is deactivated. Contact your organisation admin.');
@@ -58,18 +59,48 @@ const mock = {
       const t = { id: nextId('tenant'), name: orgName, code: workspace, contactEmail: email, contactPhone: phone || null, address: null, city: null,
         fleetSize: fleetSize || null, status: 'ACTIVE', createdById: null, createdAt: now, updatedAt: now };
       d.tenants.push(t);
-      d.users.push({ id: nextId('user'), tenantId: t.id, name, email, phone: phone || null, role: 'TENANT_ADMIN', status: 'ACTIVE', lastLoginAt: null, createdAt: now, updatedAt: now });
+      d.users.push({ id: nextId('user'), tenantId: t.id, name, email, phone: phone || null, role: 'TENANT_ADMIN', status: 'ACTIVE', hasPassword: true, lastLoginAt: null, createdAt: now, updatedAt: now });
       return { tenant: { id: t.id, name: t.name, code: t.code } };
     });
   },
   async logout() {},
+  async forgotPassword() {
+    await wait();
+    return { message: 'If an account exists for this email, a reset link is on its way.' };
+  },
+  async tokenInfo({ token }) {
+    await wait(300);
+    const d = load();
+    const t = d.tokens.find((x) => x.token === token && !x.usedAt && x.expiresAt > new Date().toISOString());
+    const u = t && d.users.find((x) => x.id === t.userId);
+    if (!u) throw new Error(BAD_LINK);
+    const ten = d.tenants.find((x) => x.id === u.tenantId);
+    return { purpose: t.purpose, name: u.name, email: u.email, tenant: ten?.name || null, role: u.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant' };
+  },
+  async setPassword({ token, password }) {
+    await wait();
+    if (password.length < 8) throw new Error('Use at least 8 characters.');
+    return tx((d, { now }) => {
+      const t = d.tokens.find((x) => x.token === token && !x.usedAt && x.expiresAt > now);
+      const u = t && d.users.find((x) => x.id === t.userId);
+      if (!u) throw new Error(BAD_LINK);
+      d.tokens.forEach((x) => { if (x.userId === u.id && !x.usedAt) x.usedAt = now; });
+      u.hasPassword = true;
+      return { email: u.email, role: u.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant' };
+    });
+  },
 };
+
+const BAD_LINK = 'This link is invalid or has expired. Ask your admin for a new invite, or use “Forgot password” again.';
 
 const http = {
   tenantLogin: (b) => post('/auth/tenant/login', b),
   adminLogin: (b) => post('/auth/admin/login', b),
   tenantSignup: (b) => post('/auth/tenant/signup', b),
   logout: () => post('/auth/logout', {}),
+  forgotPassword: (b) => post('/auth/password/forgot', b),
+  tokenInfo: (b) => post('/auth/password/token', b),
+  setPassword: (b) => post('/auth/password/set', b),
 };
 
 export const authApi = MODE === 'http' ? http : mock;

@@ -22,7 +22,10 @@ const fleetSize = z.preprocess(blank, z.enum(FLEET_SIZES).optional());
 
 export const loginBody = z.object({ email, password: z.string().min(1, 'Enter your password.') });
 
-const personBody = z.object({ name: name(120), email, phone, password });
+const personBody = z.object({ name: name(120), email, phone, password: z.preprocess(blank, password.optional()) });
+/** Either email an invite link (user sets their own password) or give a temporary password, or both. */
+const needsAccess = (b) => b.sendInvite || !!b.password;
+const ACCESS_MSG = { message: 'Set a temporary password or send an invite email.', path: ['password'] };
 
 export const tenantCreateBody = z.object({
   name: name(150),
@@ -33,7 +36,7 @@ export const tenantCreateBody = z.object({
   city: opt(100),
   fleetSize,
   /** The first user of the tenant, created as its tenant admin. */
-  admin: personBody,
+  admin: personBody.extend({ sendInvite: z.boolean().default(true) }).refine(needsAccess, ACCESS_MSG),
 });
 
 export const tenantUpdateBody = z.object({
@@ -49,7 +52,11 @@ export const tenantUpdateBody = z.object({
 
 export const tenantRole = z.enum(['TENANT_ADMIN', 'TENANT_USER']);
 
-export const userCreateBody = personBody.extend({ role: tenantRole.default('TENANT_USER') });
+export const userCreateBody = personBody.extend({ role: tenantRole.default('TENANT_USER'), sendInvite: z.boolean().default(true) }).refine(needsAccess, ACCESS_MSG);
+
+export const forgotBody = z.object({ email });
+export const tokenBody = z.object({ token: z.string().min(10).max(100) });
+export const setPasswordBody = tokenBody.extend({ password });
 
 export const userUpdateBody = z.object({
   name: name(120).optional(),

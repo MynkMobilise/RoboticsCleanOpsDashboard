@@ -1,6 +1,7 @@
 // Browser-only stand-in for the tenants and users tables, used when VITE_API_MODE=mock.
 // Same shape as the backend: integer auto-increment ids, integer tenantId foreign keys.
-// Passwords are not stored; mock sign-in accepts any password of 8+ characters.
+// Passwords are not stored; mock sign-in accepts any password of 8+ characters once a user has one
+// (hasPassword). Emails are not sent: they are kept in `emails` and the link is shown to the super admin.
 
 const KEY = 'cleanops.mock.db.v1';
 const now = () => new Date().toISOString();
@@ -8,13 +9,15 @@ const now = () => new Date().toISOString();
 function seed() {
   const t = '2026-11-02T09:30:00.000Z';
   return {
-    seq: { tenant: 1, user: 3 },
+    seq: { tenant: 1, user: 3, email: 0 },
+    tokens: [],
+    emails: [],
     tenants: [{ id: 1, name: 'Demo Facilities Pvt Ltd', code: 'demo', contactEmail: 'manager@demo.test', contactPhone: '+91 98100 00000',
       address: 'Tower B, Cyber City', city: 'Gurugram', fleetSize: '6-20', status: 'ACTIVE', createdById: null, createdAt: t, updatedAt: t }],
     users: [
-      { id: 1, tenantId: null, name: 'Platform Admin', email: 'admin@mobilise.co.in', phone: null, role: 'SUPER_ADMIN', status: 'ACTIVE', lastLoginAt: null, createdAt: t, updatedAt: t },
-      { id: 2, tenantId: 1, name: 'Demo Manager', email: 'manager@demo.test', phone: '+91 98100 00000', role: 'TENANT_ADMIN', status: 'ACTIVE', lastLoginAt: null, createdAt: t, updatedAt: t },
-      { id: 3, tenantId: 1, name: 'Site Supervisor', email: 'supervisor@demo.test', phone: null, role: 'TENANT_USER', status: 'ACTIVE', lastLoginAt: null, createdAt: t, updatedAt: t },
+      { id: 1, tenantId: null, name: 'Platform Admin', email: 'admin@mobilise.co.in', phone: null, role: 'SUPER_ADMIN', status: 'ACTIVE', hasPassword: true, lastLoginAt: null, createdAt: t, updatedAt: t },
+      { id: 2, tenantId: 1, name: 'Demo Manager', email: 'manager@demo.test', phone: '+91 98100 00000', role: 'TENANT_ADMIN', status: 'ACTIVE', hasPassword: true, lastLoginAt: null, createdAt: t, updatedAt: t },
+      { id: 3, tenantId: 1, name: 'Site Supervisor', email: 'supervisor@demo.test', phone: null, role: 'TENANT_USER', status: 'ACTIVE', hasPassword: true, lastLoginAt: null, createdAt: t, updatedAt: t },
     ],
   };
 }
@@ -22,7 +25,11 @@ function seed() {
 export function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (d?.tenants && d?.users) return d;
+    if (d?.tenants && d?.users) {
+      d.tokens ??= []; d.emails ??= []; d.seq.email ??= 0;
+      for (const u of d.users) u.hasPassword ??= true;
+      return d;
+    }
   } catch { /* fall through to seed */ }
   const d = seed();
   save(d);
@@ -43,4 +50,14 @@ export const wait = (ms = 450) => new Promise((r) => setTimeout(r, ms));
 
 export class ApiError extends Error {
   constructor(status, message, fields) { super(message); this.status = status; this.fields = fields; }
+}
+
+/** Mock "email": issues a one-time link and records the email instead of sending it. */
+export function mockAccessLink(d, u, tenantName, now, nextId, purpose = u.hasPassword ? 'RESET' : 'INVITE') {
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
+  d.tokens.forEach((t) => { if (t.userId === u.id && !t.usedAt) t.usedAt = now; });
+  d.tokens.push({ token, userId: u.id, purpose, expiresAt: new Date(Date.now() + 72 * 36e5).toISOString(), usedAt: null });
+  const subject = purpose === 'INVITE' ? `You're invited to ${tenantName} on Robot Fleet Command` : 'Reset your Robot Fleet Command password';
+  d.emails.push({ id: nextId('email'), userId: u.id, tenantId: u.tenantId, toEmail: u.email, template: purpose === 'INVITE' ? 'invite' : 'reset', subject, status: 'LOGGED', error: null, createdAt: now });
+  return { kind: purpose, status: 'LOGGED', error: null, url: `${location.origin}/set-password?token=${token}` };
 }

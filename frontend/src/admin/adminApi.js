@@ -3,7 +3,7 @@
 //   http:           /api/admin/tenants on the Express backend (docs/api-contract.md, "Super admin")
 // Errors are thrown as ApiError { status, message, fields } so forms can mark the right input.
 
-import { ApiError, load, tx, wait } from '../mock/db.js';
+import { ApiError, load, mockAccessLink, tx, wait } from '../mock/db.js';
 
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -26,6 +26,8 @@ const http = {
   updateTenant: (id, b) => req('PATCH', `/admin/tenants/${id}`, b),
   addUser: (tenantId, b) => req('POST', `/admin/tenants/${tenantId}/users`, b),
   updateUser: (tenantId, userId, b) => req('PATCH', `/admin/tenants/${tenantId}/users/${userId}`, b),
+  emailLink: (tenantId, userId) => req('POST', `/admin/tenants/${tenantId}/users/${userId}/email-link`, {}),
+  listEmails: (tenantId) => req('GET', `/admin/tenants/${tenantId}/emails`),
 };
 
 // ---- mock: mirrors backend/src/routes/adminTenants.js ----------------------
@@ -39,6 +41,7 @@ function view(d, t) {
   return {
     ...t, createdBy: by ? { id: by.id, name: by.name } : null,
     userCount: users.length, activeUserCount: users.filter((u) => u.status === 'ACTIVE').length,
+    pendingInvites: users.filter((u) => !u.hasPassword).length,
     admins: users.filter((u) => u.role === 'TENANT_ADMIN').map(({ id, name, email, status }) => ({ id, name, email, status })),
   };
 }
@@ -77,14 +80,17 @@ const mock = {
     await wait();
     return tx((d, { now, nextId }) => {
       if (b.code && d.tenants.some((t) => t.code === b.code)) throw new ApiError(409, 'This workspace ID is already taken.', { code: 'Already taken.' });
+      if (b.admin.sendInvite === false && !b.admin.password) throw new ApiError(400, 'Set a temporary password or send an invite email.', { 'admin.password': 'Required.' });
       emailFree(d, b.admin.email);
       const t = { id: nextId('tenant'), name: b.name.trim(), code: b.code || freeCode(d, b.name), contactEmail: clean(b.contactEmail) || b.admin.email,
         contactPhone: clean(b.contactPhone) || clean(b.admin.phone), address: clean(b.address), city: clean(b.city), fleetSize: clean(b.fleetSize),
         status: 'ACTIVE', createdById: meId(), createdAt: now, updatedAt: now };
       d.tenants.push(t);
-      d.users.push({ id: nextId('user'), tenantId: t.id, name: b.admin.name.trim(), email: b.admin.email, phone: clean(b.admin.phone),
-        role: 'TENANT_ADMIN', status: 'ACTIVE', lastLoginAt: null, createdAt: now, updatedAt: now });
-      return detail(d, t);
+      const u = { id: nextId('user'), tenantId: t.id, name: b.admin.name.trim(), email: b.admin.email, phone: clean(b.admin.phone),
+        role: 'TENANT_ADMIN', status: 'ACTIVE', hasPassword: !!b.admin.password, lastLoginAt: null, createdAt: now, updatedAt: now };
+      d.users.push(u);
+      const invite = b.admin.sendInvite !== false ? mockAccessLink(d, u, t.name, now, nextId) : null;
+      return { ...detail(d, t), invite };
     });
   },
   async getTenant(id) { await wait(250); const d = load(); return detail(d, findTenant(d, id)); },
@@ -104,12 +110,26 @@ const mock = {
       const t = findTenant(d, tenantId);
       emailFree(d, b.email);
       const u = { id: nextId('user'), tenantId: t.id, name: b.name.trim(), email: b.email, phone: clean(b.phone), role: b.role || 'TENANT_USER',
-        status: 'ACTIVE', lastLoginAt: null, createdAt: now, updatedAt: now };
+        status: 'ACTIVE', hasPassword: !!b.password, lastLoginAt: null, createdAt: now, updatedAt: now };
       d.users.push(u);
-      return { user: u };
+      const invite = b.sendInvite !== false ? mockAccessLink(d, u, t.name, now, nextId) : null;
+      return { user: u, invite };
     });
   },
-  async updateUser(tenantId, userId, { password, ...b }) { // eslint-disable-line no-unused-vars
+  async emailLink(tenantId, userId) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      const u = d.users.find((x) => x.id === Number(userId) && x.tenantId === Number(tenantId));
+      if (!u) throw new ApiError(404, 'User not found in this tenant.');
+      if (u.status !== 'ACTIVE') throw new ApiError(409, 'This user is deactivated. Activate them first.');
+      return { invite: mockAccessLink(d, u, findTenant(d, tenantId).name, now, nextId) };
+    });
+  },
+  async listEmails(tenantId) {
+    await wait(200);
+    return { emails: load().emails.filter((e) => e.tenantId === Number(tenantId)).sort((a, b) => b.id - a.id).slice(0, 50) };
+  },
+  async updateUser(tenantId, userId, { password, ...b }) {
     await wait(350);
     return tx((d, { now }) => {
       const u = d.users.find((x) => x.id === Number(userId) && x.tenantId === Number(tenantId));
@@ -121,6 +141,7 @@ const mock = {
         throw new ApiError(409, 'Every tenant needs at least one active tenant admin. Make another user admin first.');
       }
       for (const [k, v] of Object.entries(b)) if (v !== undefined) u[k] = clean(v);
+      if (password) u.hasPassword = true;
       u.updatedAt = now;
       return { user: u };
     });

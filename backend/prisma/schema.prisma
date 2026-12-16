@@ -44,7 +44,8 @@ model Tenant {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  users User[] @relation("TenantUsers")
+  users  User[]     @relation("TenantUsers")
+  emails EmailLog[]
 
   @@index([status])
   @@map("tenants")
@@ -58,15 +59,65 @@ model User {
   name         String     @db.VarChar(120)
   email        String     @unique @db.VarChar(191)
   phone        String?    @db.VarChar(20)
-  passwordHash String     @map("password_hash") @db.VarChar(100)
+  /// NULL until an invited user sets a password through the emailed link.
+  passwordHash String?    @map("password_hash") @db.VarChar(100)
   role         UserRole   @default(TENANT_USER)
   status       UserStatus @default(ACTIVE)
   lastLoginAt  DateTime?  @map("last_login_at")
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  tenantsCreated Tenant[] @relation("TenantCreatedBy")
+  tenantsCreated Tenant[]    @relation("TenantCreatedBy")
+  tokens         UserToken[]
+  emails         EmailLog[]
 
   @@index([tenantId, role])
   @@map("users")
+}
+
+enum TokenPurpose {
+  INVITE
+  RESET
+}
+
+/// One-time links emailed to users: INVITE (set first password) and RESET (forgot password).
+/// Only a SHA-256 hash of the token is stored.
+model UserToken {
+  id        Int          @id @default(autoincrement())
+  userId    Int          @map("user_id")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   TokenPurpose
+  tokenHash String       @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime     @map("expires_at")
+  usedAt    DateTime?    @map("used_at")
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  @@index([userId, purpose])
+  @@map("user_tokens")
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+  /// Written to the server log instead of sent (no SMTP configured).
+  LOGGED
+}
+
+/// Every email the platform sends, for support and auditing.
+model EmailLog {
+  id        Int         @id @default(autoincrement())
+  userId    Int?        @map("user_id")
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenantId  Int?        @map("tenant_id")
+  tenant    Tenant?     @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  toEmail   String      @map("to_email") @db.VarChar(191)
+  template  String      @db.VarChar(40)
+  subject   String      @db.VarChar(200)
+  status    EmailStatus
+  error     String?     @db.VarChar(500)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  @@index([tenantId])
+  @@index([createdAt])
+  @@map("email_logs")
 }

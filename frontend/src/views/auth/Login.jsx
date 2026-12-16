@@ -62,7 +62,7 @@ export function Login({ role }) {
           value={f.email} onChange={up('email')} error={errs.email} autoFocus={!f.email} />
         <Field id="password" label="Password" icon="lock" type="password" placeholder="••••••••" autoComplete="current-password"
           value={f.password} onChange={up('password')} error={errs.password}
-          right={<button type="button" className="auth-link" onClick={() => setNote(admin ? 'Super admin passwords are reset by the platform security team.' : 'Ask your organisation admin to reset your password. Self-service reset is coming soon.')}>Forgot password?</button>} />
+          right={<Link to="/forgot-password" state={{ email: f.email }} className="auth-link">Forgot password?</Link>} />
         <label className="auth-check"><input type="checkbox" checked={f.remember} onChange={up('remember')} /><span />Keep me signed in on this device</label>
         <Submit busy={busy}>{admin ? 'Sign in to console' : 'Sign in'}</Submit>
       </form>

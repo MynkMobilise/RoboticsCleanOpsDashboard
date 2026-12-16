@@ -64,6 +64,11 @@ Errors return a non-2xx status with `{ "message": "…" }`, which the form shows
 | POST | `/api/auth/tenant/signup` | `{ orgName, workspace, fleetSize, name, email, phone, password }` | `{ tenant: { id, name } }` |
 | POST | `/api/auth/logout` | `{}` | `{}` |
 | GET | `/api/auth/me` | | session (401 if signed out) |
+| POST | `/api/auth/password/forgot` | `{ email }` | `{ message }`, same answer for unknown emails; emails a 1-hour reset link |
+| POST | `/api/auth/password/token` | `{ token }` | `{ purpose: INVITE\|RESET, name, email, tenant, role }` or 400 if invalid/expired/used |
+| POST | `/api/auth/password/set` | `{ token, password }` | `{ email, role }`; the link is then used up |
+
+Emailed links open `/set-password?token=…` in the frontend. Invited users have no password until they use their link, so sign-in tells them to use the invite.
 
 Session shape:
 
@@ -85,13 +90,17 @@ the frontend calls them from `frontend/src/admin/adminApi.js`.
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/api/admin/tenants?q=&status=ACTIVE\|SUSPENDED` | | `{ tenants: Tenant[], summary: { total, active, suspended, users } }` |
-| POST | `/api/admin/tenants` | `{ name, code?, contactEmail?, contactPhone?, city?, address?, fleetSize?, admin: { name, email, phone?, password } }` | `{ tenant, users }` (201) |
+| POST | `/api/admin/tenants` | `{ name, code?, contactEmail?, contactPhone?, city?, address?, fleetSize?, admin: { name, email, phone?, sendInvite = true, password? } }` | `{ tenant, users, invite }` (201) |
 | GET | `/api/admin/tenants/:tenantId` | | `{ tenant, users }` |
 | PATCH | `/api/admin/tenants/:tenantId` | any of `name, code, contactEmail, contactPhone, city, address, fleetSize, status` | `{ tenant, users }` |
 | GET | `/api/admin/tenants/:tenantId/users` | | `{ users }` |
-| POST | `/api/admin/tenants/:tenantId/users` | `{ name, email, phone?, role: TENANT_ADMIN\|TENANT_USER, password }` | `{ user }` (201) |
+| POST | `/api/admin/tenants/:tenantId/users` | `{ name, email, phone?, role: TENANT_ADMIN\|TENANT_USER, sendInvite = true, password? }` | `{ user, invite }` (201) |
 | PATCH | `/api/admin/tenants/:tenantId/users/:userId` | any of `name, email, phone, role, status: ACTIVE\|INACTIVE, password` | `{ user }` |
+| POST | `/api/admin/tenants/:tenantId/users/:userId/email-link` | `{}` | `{ invite }`: invite link if the user has no password yet, else a reset link |
+| GET | `/api/admin/tenants/:tenantId/emails` | | `{ emails }`: last 50 emails to this tenant's users |
 
+- New users get in either by an emailed invite link (`sendInvite: true`, the default; they choose their own password) or by a temporary password the super admin shares (`sendInvite: false` + `password`). One of the two is required.
+- `invite` is `{ kind: INVITE|RESET, status: SENT|LOGGED|FAILED, error, url }`. `LOGGED` means no SMTP is configured, so the email was only written to the server log; the super admin can copy `url` and share it another way.
 - Creating a tenant creates its first user as `TENANT_ADMIN` in the same transaction. If `code` is left out it is made from the name.
 - A tenant always keeps at least one active `TENANT_ADMIN`: demoting or deactivating the last one returns 409.
 - Suspending a tenant (`status: SUSPENDED`) blocks sign-in and ends existing sessions for all its users.
@@ -105,7 +114,7 @@ the frontend calls them from `frontend/src/admin/adminApi.js`.
   "admins": [{ "id": 12, "name": "Priya Sharma", "email": "priya@acme.com", "status": "ACTIVE" }] }
 // User (password hash is never returned)
 { "id": 12, "tenantId": 3, "name": "Priya Sharma", "email": "priya@acme.com", "phone": null, "role": "TENANT_ADMIN",
-  "status": "ACTIVE", "lastLoginAt": null, "createdAt": "…", "updatedAt": "…" }
+  "status": "ACTIVE", "hasPassword": false, "lastLoginAt": null, "createdAt": "…", "updatedAt": "…" }   // hasPassword false = invite pending
 ```
 
 ## Open items (from the BRD)

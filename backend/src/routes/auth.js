@@ -4,7 +4,12 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { checkPassword, clearSessionCookie, hashPassword, requireUser, sessionView, setSessionCookie } from '../auth.js';
 import { conflict, forbidden, unauthorized } from '../lib/http.js';
-import { loginBody, signupBody } from '../lib/schemas.js';
+import { forgotBody, loginBody, setPasswordBody, signupBody, tokenBody } from '../lib/schemas.js';
+import { config } from '../config.js';
+import { sendMail } from '../lib/mailer.js';
+import { passwordChangedEmail, welcomeEmail } from '../lib/emails.js';
+import { emailResetLink, findToken } from '../lib/tokens.js';
+import { badRequest } from '../lib/http.js';
 
 export const authRouter = Router();
 
@@ -14,6 +19,7 @@ async function login(req, res, { superAdmin }) {
   const { email, password } = loginBody.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email }, include: { tenant: true } });
   // Same message whether the email is unknown or the password is wrong.
+  if (user && !user.passwordHash) throw unauthorized('Your account is not set up yet. Use the link in your invite email, or ask your admin to resend it.');
   if (!user || !(await checkPassword(password, user.passwordHash))) throw unauthorized(BAD_LOGIN);
   if ((user.role === 'SUPER_ADMIN') !== superAdmin) {
     throw unauthorized(superAdmin ? 'This is not a super admin account. Use tenant sign in.' : 'Super admins sign in at /admin/login.');
@@ -39,9 +45,51 @@ authRouter.post('/tenant/signup', async (req, res) => {
       users: { create: { name: b.name, email: b.email, phone: b.phone, passwordHash: await hashPassword(b.password), role: 'TENANT_ADMIN' } },
     },
   });
+  const admin = await prisma.user.findUnique({ where: { email: b.email } });
+  await sendMail({ to: b.email, ...welcomeEmail({ name: b.name, tenantName: tenant.name, code: tenant.code, url: `${config.appUrl}/login` }), template: 'welcome', userId: admin.id, tenantId: tenant.id });
   res.status(201).json({ tenant: { id: tenant.id, name: tenant.name, code: tenant.code } });
 });
 
 authRouter.post('/logout', (req, res) => { clearSessionCookie(res); res.json({}); });
 
 authRouter.get('/me', requireUser, (req, res) => res.json(sessionView(req.user)));
+
+// ---- password links ------------------------------------------------------
+const recentForgot = new Map(); // email -> time, to stop one address being flooded
+
+/** Always answers the same way, so it cannot be used to find out which emails have accounts. */
+authRouter.post('/password/forgot', async (req, res) => {
+  const { email } = forgotBody.parse(req.body);
+  const last = recentForgot.get(email) || 0;
+  if (Date.now() - last > 60e3) {
+    recentForgot.set(email, Date.now());
+    if (recentForgot.size > 5000) recentForgot.clear();
+    const user = await prisma.user.findUnique({ where: { email }, include: { tenant: true } });
+    if (user && user.status === 'ACTIVE' && (!user.tenant || user.tenant.status === 'ACTIVE')) await emailResetLink(user);
+  }
+  res.json({ message: 'If an account exists for this email, a reset link is on its way.' });
+});
+
+const BAD_LINK = 'This link is invalid or has expired. Ask your admin for a new invite, or use “Forgot password” again.';
+
+/** Lets the set-password page greet the user and say whether this is an invite or a reset. */
+authRouter.post('/password/token', async (req, res) => {
+  const { token } = tokenBody.parse(req.body);
+  const t = await findToken(token);
+  if (!t) throw badRequest(BAD_LINK);
+  res.json({ purpose: t.purpose, name: t.user.name, email: t.user.email, tenant: t.user.tenant?.name || null, role: t.user.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant' });
+});
+
+authRouter.post('/password/set', async (req, res) => {
+  const { token, password } = setPasswordBody.parse(req.body);
+  const t = await findToken(token);
+  if (!t) throw badRequest(BAD_LINK);
+  if (t.user.status !== 'ACTIVE') throw forbidden('Your account is deactivated. Contact your organisation admin.');
+  const hadPassword = !!t.user.passwordHash;
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: t.userId }, data: { passwordHash: await hashPassword(password) } }),
+    prisma.userToken.updateMany({ where: { userId: t.userId, usedAt: null }, data: { usedAt: new Date() } }),
+  ]);
+  if (hadPassword) await sendMail({ to: t.user.email, ...passwordChangedEmail({ name: t.user.name }), template: 'password-changed', userId: t.userId, tenantId: t.user.tenantId });
+  res.json({ email: t.user.email, role: t.user.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant' });
+});

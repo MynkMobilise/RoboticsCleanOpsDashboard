@@ -40,7 +40,12 @@ export function TenantList() {
     { h: 'Tenant admin', f: (t) => t.admins.length
       ? <div className="acell"><b>{t.admins[0].name}{t.admins.length > 1 ? <em> +{t.admins.length - 1}</em> : null}</b><small>{t.admins[0].email}</small></div>
       : <span className="amuted">None</span> },
-    { h: 'Users', n: 1, f: (t) => <span title={`${t.activeUserCount} active of ${t.userCount}`}>{t.activeUserCount}<span className="amuted"> / {t.userCount}</span></span> },
+    { h: 'Users', n: 1, f: (t) => (
+      <div className="acell" title={`${t.activeUserCount} active of ${t.userCount}`}>
+        <b>{t.activeUserCount}<span className="amuted"> / {t.userCount}</span></b>
+        {t.pendingInvites ? <small>{t.pendingInvites} invite{t.pendingInvites > 1 ? 's' : ''} pending</small> : null}
+      </div>
+    ) },
     { h: 'Fleet size', f: (t) => fleetLabel(t.fleetSize) },
     { h: 'City', f: (t) => t.city || '—' },
     { h: 'Status', f: (t) => <StatusBadge s={t.status} /> },

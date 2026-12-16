@@ -12,6 +12,9 @@ Built so far: sign-in (session cookie), tenant self-signup, and the super admin 
 | `tenants` | `id` INT AUTO_INCREMENT, `name`, `code` (workspace ID, unique), contact fields, `fleet_size`, `status` ACTIVE/SUSPENDED, `created_by_id` INT → users |
 | `users` | `id` INT AUTO_INCREMENT, `tenant_id` INT → tenants (NULL for super admins), `email` (unique across tenants), `password_hash` (bcrypt), `role` SUPER_ADMIN/TENANT_ADMIN/TENANT_USER, `status` ACTIVE/INACTIVE, `last_login_at` |
 
+| `user_tokens` | `id` INT, `user_id` INT → users, `purpose` INVITE/RESET, `token_hash` (SHA-256, the raw token is only in the email), `expires_at`, `used_at` |
+| `email_logs` | `id` INT, `user_id` INT → users, `tenant_id` INT → tenants, `to_email`, `template`, `subject`, `status` SENT/FAILED/LOGGED, `error` |
+
 All primary keys are auto-increment integers and all foreign keys are integers. No UUIDs.
 
 ## Run it
@@ -27,6 +30,14 @@ npm run dev                   # http://localhost:4000
 
 Then start the frontend with `VITE_API_MODE=http npm run dev` (it proxies `/api` to port 4000) and sign in at
 `http://localhost:5173/admin/login`.
+
+## Email
+
+Invites, password reset links, welcome and "password changed" emails go out through SMTP, so any provider works:
+Microsoft 365 (`smtp.office365.com:587`), Google Workspace (`smtp.gmail.com:587` with an app password), Zoho, Amazon SES SMTP or SendGrid SMTP.
+Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` and `APP_URL` (the frontend's public URL, used in links) in `.env`.
+With no `SMTP_HOST`, emails are printed to the server log instead and marked `LOGGED`; the super admin console then shows the link to share by hand.
+The server checks the SMTP login at startup and logs the result. Every email is recorded in `email_logs`.
 
 ## Tests
 

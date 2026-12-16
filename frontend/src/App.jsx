@@ -4,6 +4,8 @@ import { DashboardProvider, useDash } from './state/DashboardContext.jsx';
 import { RequireAuth, homeFor, useAuth } from './auth/AuthContext.jsx';
 import { Login } from './views/auth/Login.jsx';
 import { Signup } from './views/auth/Signup.jsx';
+import { ForgotPassword } from './views/auth/ForgotPassword.jsx';
+import { SetPassword } from './views/auth/SetPassword.jsx';
 import { Overview } from './views/Overview.jsx';
 import { LiveMap } from './views/LiveMap.jsx';
 import { Fleet } from './views/Fleet.jsx';
@@ -56,6 +58,8 @@ export default function App() {
       <Route path="/login" element={<GuestOnly><Login role="tenant" /></GuestOnly>} />
       <Route path="/admin/login" element={<GuestOnly><Login role="superadmin" /></GuestOnly>} />
       <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/set-password" element={<SetPassword />} />
       <Route path="/admin" element={<RequireAuth><SuperAdminOnly><AdminLayout /></SuperAdminOnly></RequireAuth>}>
         <Route index element={<Navigate to="tenants" replace />} />
         <Route path="tenants" element={<TenantList />} />

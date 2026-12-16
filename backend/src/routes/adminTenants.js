@@ -5,13 +5,21 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { hashPassword, requireRole, requireUser } from '../auth.js';
 import { conflict, intParam, notFound } from '../lib/http.js';
+import { emailAccessLink } from '../lib/tokens.js';
 import { listQuery, tenantCreateBody, tenantUpdateBody, userCreateBody, userUpdateBody } from '../lib/schemas.js';
 
 export const adminTenantsRouter = Router();
 adminTenantsRouter.use(requireUser, requireRole('SUPER_ADMIN'));
 
 // ---- views ---------------------------------------------------------------
-const USER_FIELDS = { id: true, tenantId: true, name: true, email: true, phone: true, role: true, status: true, lastLoginAt: true, createdAt: true, updatedAt: true };
+const USER_FIELDS = { id: true, tenantId: true, name: true, email: true, phone: true, role: true, status: true, lastLoginAt: true, createdAt: true, updatedAt: true, passwordHash: true };
+
+/** Never returns the hash; hasPassword=false means the user has not accepted their invite yet. */
+const userView = ({ passwordHash, ...u }) => ({ ...u, hasPassword: !!passwordHash });
+const usersView = (users) => users.map(userView).sort(byRoleThenName);
+
+/** What the super admin sees after an email attempt. The link lets them share it another way if needed. */
+const inviteView = (r) => (r ? { kind: r.kind, status: r.status, error: r.error, url: r.url } : null);
 
 function tenantView(t) {
   const users = t.users || [];
@@ -22,6 +30,7 @@ function tenantView(t) {
     createdBy: t.createdBy ? { id: t.createdBy.id, name: t.createdBy.name } : null,
     userCount: users.length,
     activeUserCount: users.filter((u) => u.status === 'ACTIVE').length,
+    pendingInvites: users.filter((u) => u.passwordHash === null).length,
     admins: users.filter((u) => u.role === 'TENANT_ADMIN').map((u) => ({ id: u.id, name: u.name, email: u.email, status: u.status })),
   };
 }
@@ -62,7 +71,7 @@ adminTenantsRouter.get('/', async (req, res) => {
   const [rows, byStatus, userTotal] = await Promise.all([
     prisma.tenant.findMany({
       where, orderBy: { createdAt: 'desc' },
-      include: { users: { select: { id: true, name: true, email: true, role: true, status: true } } },
+      include: { users: { select: { id: true, name: true, email: true, role: true, status: true, passwordHash: true } } },
     }),
     prisma.tenant.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.user.count({ where: { tenantId: { not: null } } }),
@@ -76,7 +85,7 @@ adminTenantsRouter.get('/', async (req, res) => {
 
 adminTenantsRouter.post('/', async (req, res) => {
   const b = tenantCreateBody.parse(req.body);
-  const passwordHash = await hashPassword(b.admin.password);
+  const passwordHash = b.admin.password ? await hashPassword(b.admin.password) : null;
   const id = await prisma.$transaction(async (db) => {
     if (b.code && (await db.tenant.findUnique({ where: { code: b.code } }))) {
       throw conflict('This workspace ID is already taken.', { fields: { code: 'Already taken.' } });
@@ -93,12 +102,14 @@ adminTenantsRouter.post('/', async (req, res) => {
     return t.id;
   });
   const t = await loadTenant(id);
-  res.status(201).json({ tenant: tenantView(t), users: t.users.sort(byRoleThenName) });
+  const admin = t.users.find((u) => u.email === b.admin.email);
+  const invite = b.admin.sendInvite ? await emailAccessLink(admin, t) : null;
+  res.status(201).json({ tenant: tenantView(t), users: usersView(t.users), invite: inviteView(invite) });
 });
 
 adminTenantsRouter.get('/:tenantId', async (req, res) => {
   const t = await loadTenant(intParam(req.params.tenantId, 'tenant'));
-  res.json({ tenant: tenantView(t), users: t.users.sort(byRoleThenName) });
+  res.json({ tenant: tenantView(t), users: usersView(t.users) });
 });
 
 adminTenantsRouter.patch('/:tenantId', async (req, res) => {
@@ -110,25 +121,26 @@ adminTenantsRouter.patch('/:tenantId', async (req, res) => {
   }
   await prisma.tenant.update({ where: { id }, data: b });
   const t = await loadTenant(id);
-  res.json({ tenant: tenantView(t), users: t.users.sort(byRoleThenName) });
+  res.json({ tenant: tenantView(t), users: usersView(t.users) });
 });
 
 // ---- tenant users --------------------------------------------------------
 adminTenantsRouter.get('/:tenantId/users', async (req, res) => {
   const t = await loadTenant(intParam(req.params.tenantId, 'tenant'));
-  res.json({ users: t.users.sort(byRoleThenName) });
+  res.json({ users: usersView(t.users) });
 });
 
 adminTenantsRouter.post('/:tenantId/users', async (req, res) => {
   const tenantId = intParam(req.params.tenantId, 'tenant');
   const b = userCreateBody.parse(req.body);
-  await loadTenant(tenantId);
+  const t = await loadTenant(tenantId);
   await assertEmailFree(b.email);
   const user = await prisma.user.create({
-    data: { tenantId, name: b.name, email: b.email, phone: b.phone, role: b.role, passwordHash: await hashPassword(b.password) },
+    data: { tenantId, name: b.name, email: b.email, phone: b.phone, role: b.role, passwordHash: b.password ? await hashPassword(b.password) : null },
     select: USER_FIELDS,
   });
-  res.status(201).json({ user });
+  const invite = b.sendInvite ? await emailAccessLink(user, t) : null;
+  res.status(201).json({ user: userView(user), invite: inviteView(invite) });
 });
 
 adminTenantsRouter.patch('/:tenantId/users/:userId', async (req, res) => {
@@ -153,5 +165,25 @@ adminTenantsRouter.patch('/:tenantId/users/:userId', async (req, res) => {
       select: USER_FIELDS,
     });
   });
-  res.json({ user });
+  res.json({ user: userView(user) });
+});
+
+/** Emails the user an invite link (no password yet) or a reset link (has one). */
+adminTenantsRouter.post('/:tenantId/users/:userId/email-link', async (req, res) => {
+  const tenantId = intParam(req.params.tenantId, 'tenant');
+  const userId = intParam(req.params.userId, 'user');
+  const user = await prisma.user.findFirst({ where: { id: userId, tenantId }, include: { tenant: true } });
+  if (!user) throw notFound('User not found in this tenant.');
+  if (user.status !== 'ACTIVE') throw conflict('This user is deactivated. Activate them first.');
+  res.json({ invite: inviteView(await emailAccessLink(user, user.tenant)) });
+});
+
+/** Recent emails sent to this tenant's users (newest first). */
+adminTenantsRouter.get('/:tenantId/emails', async (req, res) => {
+  const tenantId = intParam(req.params.tenantId, 'tenant');
+  const emails = await prisma.emailLog.findMany({
+    where: { tenantId }, orderBy: { id: 'desc' }, take: 50,
+    select: { id: true, toEmail: true, template: true, subject: true, status: true, error: true, createdAt: true, userId: true },
+  });
+  res.json({ emails });
 });

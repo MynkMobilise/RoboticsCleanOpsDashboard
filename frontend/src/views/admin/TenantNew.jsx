@@ -4,13 +4,13 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { adminApi } from '../../admin/adminApi.js';
 import { useAdmin, usePage } from '../../admin/AdminLayout.jsx';
-import { fieldErrors, makePassword } from '../../admin/ui.jsx';
+import { AccessChoice, fieldErrors, makePassword } from '../../admin/ui.jsx';
 import { Field, FormError, isEmail } from '../../auth/AuthShell.jsx';
 import { Icon } from '../../components/ui.jsx';
 import { CODE_RE, FLEET_SIZES, PHONE_RE, slugify } from '../../domain/tenancy.js';
 
 const EMPTY = { name: '', code: '', contactEmail: '', contactPhone: '', city: '', address: '', fleetSize: '',
-  adminName: '', adminEmail: '', adminPhone: '', adminPassword: '' };
+  adminName: '', adminEmail: '', adminPhone: '', adminPassword: '', access: 'invite' };
 
 const SERVER_FIELDS = { 'admin.name': 'adminName', 'admin.email': 'adminEmail', 'admin.phone': 'adminPhone', 'admin.password': 'adminPassword', email: 'adminEmail' };
 
@@ -34,7 +34,7 @@ export function TenantNew() {
     if (f.adminName.trim().length < 2) e.adminName = 'Enter the admin’s full name.';
     if (!isEmail(f.adminEmail)) e.adminEmail = 'Enter a valid email. The admin signs in with it.';
     if (f.adminPhone && !PHONE_RE.test(f.adminPhone.trim())) e.adminPhone = 'Enter a valid phone number, or leave it blank.';
-    if (f.adminPassword.length < 8) e.adminPassword = 'Use at least 8 characters.';
+    if (f.access === 'password' && f.adminPassword.length < 8) e.adminPassword = 'Use at least 8 characters.';
     setErrs(e);
     return !Object.keys(e).length;
   }
@@ -45,13 +45,16 @@ export function TenantNew() {
     if (!validate()) return;
     setBusy(true);
     try {
-      const { tenant } = await adminApi.createTenant({
+      const invite = f.access === 'invite';
+      const r = await adminApi.createTenant({
         name: f.name.trim(), code: f.code, contactEmail: f.contactEmail.trim().toLowerCase(), contactPhone: f.contactPhone.trim(),
         city: f.city.trim(), address: f.address.trim(), fleetSize: f.fleetSize,
-        admin: { name: f.adminName.trim(), email: f.adminEmail.trim().toLowerCase(), phone: f.adminPhone.trim(), password: f.adminPassword },
+        admin: { name: f.adminName.trim(), email: f.adminEmail.trim().toLowerCase(), phone: f.adminPhone.trim(),
+          sendInvite: invite, password: invite ? '' : f.adminPassword },
       });
-      toast(`${tenant.name} created`);
-      nav(`/admin/tenants/${tenant.id}`, { state: { created: { email: f.adminEmail.trim().toLowerCase(), password: f.adminPassword } } });
+      toast(`${r.tenant.name} created`);
+      const email = f.adminEmail.trim().toLowerCase();
+      nav(`/admin/tenants/${r.tenant.id}`, { state: { created: invite ? { invite: r.invite, email, name: f.adminName.trim() } : { email, password: f.adminPassword } } });
     } catch (e) {
       setErrs(fieldErrors(e, SERVER_FIELDS));
       setFormErr(e.message);
@@ -104,10 +107,13 @@ export function TenantNew() {
           </div>
           <div className="auth-row">
             <Field id="adminPhone" label={<>Phone <em>optional</em></>} icon="phone" type="tel" placeholder="+91 98765 43210" value={f.adminPhone} onChange={up('adminPhone')} error={errs.adminPhone} />
-            <Field id="adminPassword" label="Temporary password" icon="lock" type="password" placeholder="At least 8 characters" value={f.adminPassword}
-              onChange={up('adminPassword')} error={errs.adminPassword} autoComplete="new-password"
-              right={<button type="button" className="auth-link" onClick={() => setF((p) => ({ ...p, adminPassword: makePassword() }))}>Generate</button>} />
+            {f.access === 'password'
+              ? <Field id="adminPassword" label="Temporary password" icon="lock" type="text" placeholder="At least 8 characters" value={f.adminPassword}
+                  onChange={up('adminPassword')} error={errs.adminPassword} autoComplete="new-password"
+                  right={<button type="button" className="auth-link" onClick={() => setF((p) => ({ ...p, adminPassword: makePassword() }))}>Generate</button>} />
+              : <div />}
           </div>
+          <AccessChoice value={f.access} onChange={(access) => setF((p) => ({ ...p, access, adminPassword: access === 'password' && !p.adminPassword ? makePassword() : p.adminPassword }))} />
         </fieldset>
 
         <div className="aform-acts">

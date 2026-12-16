@@ -58,3 +58,60 @@ export function fieldErrors(err, map = {}) {
   for (const [k, v] of Object.entries(err?.fields || {})) out[map[k] || k] = v;
   return out;
 }
+
+/** How a new user gets in: an emailed invite link (recommended) or a temporary password the admin shares. */
+export function AccessChoice({ value, onChange }) {
+  const OPTS = [
+    ['invite', 'Email an invite link', 'They choose their own password from the link. Expires in 3 days.'],
+    ['password', 'Set a temporary password', 'You share it with them yourself. No email is sent.'],
+  ];
+  return (
+    <div className="aaccess" role="radiogroup" aria-label="How they sign in the first time">
+      {OPTS.map(([v, title, sub]) => (
+        <label key={v} className={value === v ? 'on' : ''}>
+          <input type="radio" name="access" value={v} checked={value === v} onChange={() => onChange(v)} />
+          <span><b>{title}</b><small>{sub}</small></span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** Result of creating a user, sending an invite or resetting a password, shown above the tenant page. */
+export function AccessNotice({ n, onClose, toast }) {
+  const copy = (txt, msg) => navigator.clipboard?.writeText(txt).then(() => toast(msg), () => toast('Copy was blocked by the browser'));
+  if (n.invite) {
+    const { invite: iv } = n;
+    const what = iv.kind === 'INVITE' ? 'Invite' : 'Password reset link';
+    const ok = iv.status === 'SENT';
+    return (
+      <div className={'acreds' + (ok ? '' : ' warn')} role="status">
+        <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 6 9-6" /></svg>
+        <div>
+          <b>{n.title ? n.title + ' ' : ''}{ok ? `${what} emailed to ${n.email}.` : iv.status === 'LOGGED' ? `${what} for ${n.email} was not emailed: email sending is not set up yet.` : `${what} email to ${n.email} failed.`}</b>
+          {iv.error && <p>{iv.error}</p>}
+          <p>{ok ? 'You can also share the link yourself:' : 'Share this one-time link with them instead:'} <code className="mono alink">{iv.url}</code></p>
+          <small>The link works once and expires in 3 days.</small>
+        </div>
+        <div className="acreds-acts">
+          <button className="btn sm" onClick={() => copy(iv.url, 'Link copied')}>Copy link</button>
+          <button className="btn sm" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="acreds" role="status">
+      <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+      <div>
+        <b>{n.title || 'Tenant created. Share these sign-in details with the tenant admin.'}</b>
+        <p>Email <code className="mono">{n.email}</code> · Temporary password <code className="mono">{n.password}</code> · Sign in at <code className="mono">{location.origin}/login</code></p>
+        <small>The password is shown only now.</small>
+      </div>
+      <div className="acreds-acts">
+        <button className="btn sm" onClick={() => copy(`Robot Fleet Command sign-in\n${location.origin}/login\nEmail: ${n.email}\nTemporary password: ${n.password}`, 'Sign-in details copied')}>Copy</button>
+        <button className="btn sm" onClick={onClose}>Done</button>
+      </div>
+    </div>
+  );
+}

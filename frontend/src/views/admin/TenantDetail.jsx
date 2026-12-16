@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../../admin/adminApi.js';
 import { useAdmin, usePage } from '../../admin/AdminLayout.jsx';
-import { Modal, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
+import { AccessChoice, AccessNotice, Modal, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
 import { Field, FormError, isEmail } from '../../auth/AuthShell.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
@@ -20,6 +20,7 @@ export function TenantDetail() {
   const [dlg, setDlg] = useState(null); // { kind: 'edit' | 'status' | 'add' | 'password', user? }
   const [rowBusy, setRowBusy] = useState(0);
   const [creds, setCreds] = useState(state?.created || null);
+  const [emailsKey, setEmailsKey] = useState(0);
   usePage(data?.tenant.name || 'Tenant', data ? `Workspace ${data.tenant.code} · ${data.users.length} user${data.users.length === 1 ? '' : 's'}` : '');
 
   const reload = useCallback(() => adminApi.getTenant(tenantId).then((d) => { setData(d); setErr(''); }, (e) => setErr(e.message)), [tenantId]);
@@ -50,11 +51,26 @@ export function TenantDetail() {
   const lastAdmin = (u) => u.role === 'TENANT_ADMIN' && u.status === 'ACTIVE' && activeAdmins === 1;
   const LAST = 'This is the only active tenant admin. Make another user admin first.';
 
+  async function sendLink(u) {
+    setRowBusy(u.id);
+    try {
+      const { invite } = await adminApi.emailLink(t.id, u.id);
+      setCreds({ invite, email: u.email });
+      toast(invite.status === 'SENT' ? `Email sent to ${u.email}` : 'Email not sent. Copy the link instead.');
+      setEmailsKey((k) => k + 1);
+      await reload();
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setRowBusy(0);
+    }
+  }
+
   const cols = [
     { h: 'User', f: (u) => <div className="auser"><span className="av">{initials(u.name)}</span><div className="acell"><b>{u.name}</b><small>{u.email}</small></div></div> },
     { h: 'Phone', f: (u) => u.phone || '—' },
     { h: 'Role', f: (u) => <RoleBadge r={u.role} /> },
-    { h: 'Status', f: (u) => <StatusBadge s={u.status} /> },
+    { h: 'Status', f: (u) => (u.hasPassword || u.status !== 'ACTIVE' ? <StatusBadge s={u.status} /> : <span className="abadge s-invited" title="Has not set a password yet">Invite pending</span>) },
     { h: 'Last sign-in', f: (u) => fmtDateTime(u.lastLoginAt) },
     { h: 'Added', f: (u) => fmtDate(u.createdAt) },
     { h: 'Actions', f: (u) => (
@@ -65,7 +81,8 @@ export function TenantDetail() {
         {u.status === 'ACTIVE'
           ? <button className="btn sm" disabled={!!rowBusy || lastAdmin(u)} title={lastAdmin(u) ? LAST : undefined} onClick={() => patchUser(u, { status: 'INACTIVE' }, `${u.name} can no longer sign in`)}>Deactivate</button>
           : <button className="btn sm" disabled={!!rowBusy} onClick={() => patchUser(u, { status: 'ACTIVE' }, `${u.name} can sign in again`)}>Activate</button>}
-        <button className="btn sm" disabled={!!rowBusy} onClick={() => setDlg({ kind: 'password', user: u })}>Reset password</button>
+        <button className="btn sm" disabled={!!rowBusy || u.status !== 'ACTIVE'} onClick={() => sendLink(u)}>{u.hasPassword ? 'Email reset link' : 'Resend invite'}</button>
+        <button className="btn sm" disabled={!!rowBusy} onClick={() => setDlg({ kind: 'password', user: u })}>Set password</button>
       </div>
     ) },
   ];
@@ -75,23 +92,7 @@ export function TenantDetail() {
     <>
       <Link to="/admin/tenants" className="aback"><Icon n="back" />All tenants</Link>
 
-      {creds && (
-        <div className="acreds" role="status">
-          <Icon n="check" />
-          <div>
-            <b>{creds.title || 'Tenant created. Share these sign-in details with the tenant admin.'}</b>
-            <p>Email <code className="mono">{creds.email}</code> · Temporary password <code className="mono">{creds.password}</code> · Sign in at <code className="mono">{location.origin}/login</code></p>
-            <small>The password is shown only now. Use “Reset password” later if it is lost.</small>
-          </div>
-          <div className="acreds-acts">
-            <button className="btn sm" onClick={() => {
-              const txt = `Robot Fleet Command sign-in\n${location.origin}/login\nEmail: ${creds.email}\nTemporary password: ${creds.password}`;
-              navigator.clipboard?.writeText(txt).then(() => toast('Sign-in details copied'), () => toast('Copy was blocked by the browser'));
-            }}>Copy</button>
-            <button className="btn sm" onClick={() => setCreds(null)}>Done</button>
-          </div>
-        </div>
-      )}
+      {creds && <AccessNotice n={creds} onClose={() => setCreds(null)} toast={toast} />}
 
       <Card title="Organisation" sub={`Created ${fmtDate(t.createdAt)}${t.createdBy ? ' by ' + t.createdBy.name : ''}`}
         extra={(
@@ -121,10 +122,12 @@ export function TenantDetail() {
         <DataTable cols={cols} rows={users} className="atable" />
       </Card>
 
+      <RecentEmails tenantId={t.id} refresh={emailsKey + (creds ? 1 : 0)} />
+
       {dlg?.kind === 'edit' && <EditTenant t={t} onClose={close} onSaved={(d) => { setData(d); close(); toast('Tenant details saved'); }} />}
       {dlg?.kind === 'status' && <ToggleStatus t={t} onClose={close} onSaved={(d) => { setData(d); close(); toast(d.tenant.status === 'ACTIVE' ? 'Tenant reactivated' : 'Tenant suspended'); }} />}
-      {dlg?.kind === 'add' && <AddUser t={t} onClose={close} onSaved={async (u, pw) => { await reload(); close(); setCreds({ title: `${u.name} added. Share these sign-in details with them.`, email: u.email, password: pw }); toast(`${u.name} added`); }} />}
-      {dlg?.kind === 'password' && <ResetPassword t={t} u={dlg.user} onClose={close} onSaved={(pw) => { close(); setCreds({ title: `Password reset for ${dlg.user.name}. Share the new sign-in details with them.`, email: dlg.user.email, password: pw }); toast('Password reset'); }} />}
+      {dlg?.kind === 'add' && <AddUser t={t} onClose={close} onSaved={async (u, pw, invite) => { await reload(); close(); setCreds(invite ? { invite, email: u.email, title: `${u.name} added.` } : { title: `${u.name} added. Share these sign-in details with them.`, email: u.email, password: pw }); setEmailsKey((k) => k + 1); toast(`${u.name} added`); }} />}
+      {dlg?.kind === 'password' && <ResetPassword t={t} u={dlg.user} onClose={close} onSaved={async (pw) => { close(); setCreds({ title: `Password set for ${dlg.user.name}. Share the new sign-in details with them.`, email: dlg.user.email, password: pw }); await reload(); toast('Password set'); }} />}
     </>
   );
 }
@@ -201,7 +204,7 @@ function ToggleStatus({ t, onClose, onSaved }) {
 }
 
 function AddUser({ t, onClose, onSaved }) {
-  const [f, setF] = useState({ name: '', email: '', phone: '', role: 'TENANT_USER', password: makePassword() });
+  const [f, setF] = useState({ name: '', email: '', phone: '', role: 'TENANT_USER', password: '', access: 'invite' });
   const [errs, setErrs] = useState({});
   const [formErr, setFormErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -213,13 +216,15 @@ function AddUser({ t, onClose, onSaved }) {
     if (f.name.trim().length < 2) e.name = 'Enter the user’s full name.';
     if (!isEmail(f.email)) e.email = 'Enter a valid email. The user signs in with it.';
     if (f.phone && !PHONE_RE.test(f.phone.trim())) e.phone = 'Enter a valid phone number, or leave it blank.';
-    if (f.password.length < 8) e.password = 'Use at least 8 characters.';
+    const invite = f.access === 'invite';
+    if (!invite && f.password.length < 8) e.password = 'Use at least 8 characters.';
     setErrs(e);
     if (Object.keys(e).length) return;
     setBusy(true); setFormErr('');
     try {
-      const { user } = await adminApi.addUser(t.id, { ...f, name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim() });
-      await onSaved(user, f.password);
+      const r = await adminApi.addUser(t.id, { name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim(), role: f.role,
+        sendInvite: invite, password: invite ? '' : f.password });
+      await onSaved(r.user, f.password, r.invite);
     } catch (er) { setErrs(fieldErrors(er)); setFormErr(er.message); setBusy(false); }
   }
 
@@ -235,9 +240,12 @@ function AddUser({ t, onClose, onSaved }) {
           <Field id="u-phone" label={<>Phone <em>optional</em></>} icon="phone" type="tel" value={f.phone} onChange={up('phone')} error={errs.phone} />
           <SelectField id="u-role" label="Role" value={f.role} onChange={up('role')} options={[['TENANT_USER', ROLE_LABEL.TENANT_USER], ['TENANT_ADMIN', ROLE_LABEL.TENANT_ADMIN]]} />
         </div>
-        <Field id="u-pw" label="Temporary password" icon="lock" type="text" value={f.password} onChange={up('password')} error={errs.password} autoComplete="new-password"
-          hint="You will see it again after saving, to share with the user."
-          right={<button type="button" className="auth-link" onClick={() => setF((p) => ({ ...p, password: makePassword() }))}>Generate new</button>} />
+        <AccessChoice value={f.access} onChange={(access) => setF((p) => ({ ...p, access, password: access === 'password' && !p.password ? makePassword() : p.password }))} />
+        {f.access === 'password' && (
+          <Field id="u-pw" label="Temporary password" icon="lock" type="text" value={f.password} onChange={up('password')} error={errs.password} autoComplete="new-password"
+            hint="You will see it again after saving, to share with the user."
+            right={<button type="button" className="auth-link" onClick={() => setF((p) => ({ ...p, password: makePassword() }))}>Generate new</button>} />
+        )}
         <div className="aform-acts">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Adding…' : 'Add user'}</button>
@@ -258,15 +266,35 @@ function ResetPassword({ t, u, onClose, onSaved }) {
     try { await adminApi.updateUser(t.id, u.id, { password: pw }); onSaved(pw); } catch (e) { setErr(e.message); setBusy(false); }
   }
   return (
-    <Modal title="Reset password" sub={`${u.name} · ${u.email}`} onClose={onClose}>
+    <Modal title="Set password" sub={`${u.name} · ${u.email}`} onClose={onClose}>
+      <p className="anote">Sets a temporary password you share yourself. To let them choose their own, use “{u.hasPassword ? 'Email reset link' : 'Resend invite'}” instead.</p>
       <form className="auth-form" onSubmit={submit} noValidate>
         <Field id="r-pw" label="New temporary password" icon="lock" type="text" value={pw} onChange={(e) => setPw(e.target.value)} error={err}
           right={<button type="button" className="auth-link" onClick={() => setPw(makePassword())}>Generate new</button>} />
         <div className="aform-acts">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Reset password'}</button>
+          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Set password'}</button>
         </div>
       </form>
     </Modal>
+  );
+}
+
+const TEMPLATE = { invite: 'Invite', reset: 'Password reset', welcome: 'Welcome', 'password-changed': 'Password changed' };
+
+function RecentEmails({ tenantId, refresh }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => { adminApi.listEmails(tenantId).then((d) => setRows(d.emails), () => setRows([])); }, [tenantId, refresh]);
+  if (!rows?.length) return null;
+  const cols = [
+    { h: 'Sent', f: (e) => fmtDateTime(e.createdAt) },
+    { h: 'To', f: (e) => e.toEmail },
+    { h: 'Email', f: (e) => TEMPLATE[e.template] || e.template },
+    { h: 'Result', f: (e) => <span className={'abadge e-' + e.status.toLowerCase()} title={e.error || undefined}>{e.status === 'SENT' ? 'Sent' : e.status === 'FAILED' ? 'Failed' : 'Not sent (email off)'}</span> },
+  ];
+  return (
+    <Card title="Recent emails" sub="Invites and password emails sent to this tenant’s users">
+      <DataTable cols={cols} rows={rows} className="atable" />
+    </Card>
   );
 }
