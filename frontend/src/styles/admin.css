@@ -47,7 +47,9 @@
 
 /* No backdrop blur and no fade on the dialog itself: blurring the animated page behind it, and a see-through
    dialog while it fades in, made the page show through the form for a few frames when a dialog opened. */
-.amodal-bg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(0,20,50,.5);animation:fadein .12s ease-out}
+.amodal-bg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(0,20,50,.5);animation:dimin .14s ease-out}
+/* Fade only the backdrop colour: an opacity fade would also make the dialog inside it see-through. */
+@keyframes dimin{from{background-color:rgba(0,20,50,0)}}
 .amodal{width:100%;max-width:440px;max-height:calc(100vh - 40px);overflow:auto;padding:20px 22px;gap:14px;background:#fff;animation:pop .16s ease-out}
 @keyframes pop{from{transform:translateY(6px) scale(.985)}}
 @media (prefers-reduced-motion:reduce){.amodal-bg,.amodal{animation:none}}
