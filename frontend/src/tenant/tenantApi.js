@@ -25,6 +25,7 @@ const http = {
   listSites: () => req('GET', '/tenant/sites'),
   createSite: (b) => req('POST', '/tenant/sites', b),
   updateSite: (id, b) => req('PATCH', `/tenant/sites/${id}`, b),
+  deleteSite: (id) => req('DELETE', `/tenant/sites/${id}`),
   listRobots: () => req('GET', '/tenant/robots'),
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
 };
@@ -78,6 +79,18 @@ const mock = {
       if (data.name && d.sites.some((y) => y.tenantId === tenantId && y.name === data.name && y.id !== x.id)) throw new ApiError(409, 'You already have a site with this name.', { name: 'Already used.' });
       Object.assign(x, data, { updatedAt: now });
       return { site: siteView(d, x) };
+    });
+  },
+  async deleteSite(id) {
+    await wait();
+    const { tenantId } = guardAdmin();
+    return tx((d) => {
+      const x = d.sites.find((y) => y.id === Number(id) && y.tenantId === tenantId);
+      if (!x) throw new ApiError(404, 'Site not found.');
+      const n = d.robots.filter((r) => r.siteId === x.id).length;
+      if (n) throw new ApiError(409, `${x.name} still has ${n} robot${n > 1 ? 's' : ''}. Move or unmap ${n > 1 ? 'them' : 'it'} first.`);
+      d.sites = d.sites.filter((y) => y.id !== x.id);
+      return { deleted: { id: x.id, name: x.name } };
     });
   },
   async listRobots() {

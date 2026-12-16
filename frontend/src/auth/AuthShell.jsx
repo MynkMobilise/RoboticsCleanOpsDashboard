@@ -16,6 +16,10 @@ const I = {
   alert: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   check: 'M5 12l5 5 9-10',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  robot: 'M9 3h6M12 3v3M6 6h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 11v2M15 11v2',
+  plug: 'M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+  note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
+  pin: 'M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 };
 export const AIcon = ({ n }) => <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d={I[n]} /></svg>;
 

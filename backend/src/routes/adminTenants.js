@@ -4,10 +4,10 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { endAllSessions, hashPassword, requireRole, requireUser } from '../auth.js';
-import { conflict, intParam, notFound } from '../lib/http.js';
+import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { emailAccessLink } from '../lib/tokens.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
-import { listQuery, tenantCreateBody, tenantUpdateBody, userCreateBody, userUpdateBody } from '../lib/schemas.js';
+import { deleteTenantBody, listQuery, tenantCreateBody, tenantUpdateBody, userCreateBody, userUpdateBody } from '../lib/schemas.js';
 
 export const adminTenantsRouter = Router();
 adminTenantsRouter.use(requireUser, requireRole('SUPER_ADMIN'));
@@ -66,24 +66,32 @@ async function assertEmailFree(email, db = prisma, exceptUserId = 0) {
 
 // ---- tenants -------------------------------------------------------------
 adminTenantsRouter.get('/', async (req, res) => {
-  const { q, status } = listQuery.parse(req.query);
+  const { q, status, page, pageSize } = listQuery.parse(req.query);
   const where = {
     ...(status ? { status } : {}),
     ...(q ? { OR: [{ name: { contains: q } }, { code: { contains: q } }, { contactEmail: { contains: q } }, { city: { contains: q } }] } : {}),
   };
-  const [rows, byStatus, userTotal] = await Promise.all([
+  const [rows, total, byStatus, userTotal] = await Promise.all([
     prisma.tenant.findMany({
-      where, orderBy: { createdAt: 'desc' },
+      where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize,
       include: { users: { select: { id: true, name: true, email: true, role: true, status: true, passwordHash: true } }, _count: { select: { robots: true, sites: true } } },
     }),
+    prisma.tenant.count({ where }),
     prisma.tenant.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.user.count({ where: { tenantId: { not: null } } }),
   ]);
   const n = (s) => byStatus.find((x) => x.status === s)?._count._all || 0;
   res.json({
     tenants: rows.map(tenantView),
+    page, pageSize, total,
     summary: { total: n('ACTIVE') + n('SUSPENDED'), active: n('ACTIVE'), suspended: n('SUSPENDED'), users: userTotal },
   });
+});
+
+/** Every tenant's id, name, code and status, for dropdowns (not paged). */
+adminTenantsRouter.get('/options', async (req, res) => {
+  const tenants = await prisma.tenant.findMany({ select: { id: true, name: true, code: true, status: true }, orderBy: { name: 'asc' } });
+  res.json({ tenants });
 });
 
 adminTenantsRouter.post('/', async (req, res) => {
@@ -202,4 +210,39 @@ adminTenantsRouter.get('/:tenantId/robots', async (req, res) => {
     prisma.site.findMany({ where: { tenantId }, include: { _count: { select: { robots: true } } }, orderBy: { name: 'asc' } }),
   ]);
   res.json({ robots: robots.map(robotView), sites: sites.map((s) => ({ id: s.id, name: s.name, city: s.city, status: s.status, robotCount: s._count.robots })) });
+});
+
+/**
+ * Deletes a tenant with its users and sites. Refused while it still has robots (take them back first),
+ * and the caller must repeat the workspace ID to confirm. Email and robot history rows are kept.
+ */
+adminTenantsRouter.delete('/:tenantId', async (req, res) => {
+  const id = intParam(req.params.tenantId, 'tenant');
+  const { confirmCode } = deleteTenantBody.parse(req.body || {});
+  const t = await loadTenant(id);
+  if (confirmCode !== t.code) throw badRequest(`Type the workspace ID "${t.code}" to confirm.`, { fields: { confirmCode: 'Does not match.' } });
+  const robots = await prisma.robot.count({ where: { tenantId: id } });
+  if (robots) throw conflict(`${t.name} still has ${robots} robot${robots > 1 ? 's' : ''}. Take ${robots > 1 ? 'them' : 'it'} back to stock first.`);
+  await prisma.$transaction([
+    prisma.site.deleteMany({ where: { tenantId: id } }),
+    prisma.user.deleteMany({ where: { tenantId: id } }),
+    prisma.tenant.delete({ where: { id } }),
+  ]);
+  res.json({ deleted: { id, name: t.name } });
+});
+
+/** Removes a user from the tenant for good (sign-in links and sessions go with them). Keeps the last active admin. */
+adminTenantsRouter.delete('/:tenantId/users/:userId', async (req, res) => {
+  const tenantId = intParam(req.params.tenantId, 'tenant');
+  const userId = intParam(req.params.userId, 'user');
+  await prisma.$transaction(async (db) => {
+    const u = await db.user.findFirst({ where: { id: userId, tenantId } });
+    if (!u) throw notFound('User not found in this tenant.');
+    if (u.role === 'TENANT_ADMIN' && u.status === 'ACTIVE') {
+      const others = await db.user.count({ where: { tenantId, role: 'TENANT_ADMIN', status: 'ACTIVE', NOT: { id: userId } } });
+      if (!others) throw conflict('This is the only active tenant admin. Make another user admin before removing them.');
+    }
+    await db.user.delete({ where: { id: userId } });
+  });
+  res.json({ deleted: { id: userId } });
 });

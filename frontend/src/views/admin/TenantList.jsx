@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminApi } from '../../admin/adminApi.js';
 import { usePage } from '../../admin/AdminLayout.jsx';
-import { StatusBadge, fmtDate } from '../../admin/ui.jsx';
+import { Pager, StatusBadge, fmtDate } from '../../admin/ui.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
 import { fleetLabel } from '../../domain/tenancy.js';
@@ -16,16 +16,18 @@ export function TenantList() {
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
 
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      adminApi.listTenants({ q, status }).then((d) => live && (setData(d), setErr('')), (e) => live && setErr(e.message));
+      adminApi.listTenants({ q, status, page }).then((d) => live && (setData(d), setErr('')), (e) => live && setErr(e.message));
     }, q ? 250 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [q, status]);
+  }, [q, status, page]);
+  useEffect(() => setPage(1), [q, status]);
 
   const s = data?.summary;
   const KPIS = [
@@ -79,7 +81,10 @@ export function TenantList() {
         {err && <div className="auth-err" role="alert"><span>{err}</span></div>}
         {!data && !err ? <p className="amuted">Loading tenants…</p> : null}
         {data && (data.tenants.length || q || status
-          ? <DataTable cols={cols} rows={data.tenants} onRow={(t) => () => nav(`/admin/tenants/${t.id}`)} className="atable" />
+          ? <>
+              <DataTable cols={cols} rows={data.tenants} onRow={(t) => () => nav(`/admin/tenants/${t.id}`)} className="atable" />
+              <Pager page={data.page || 1} pageSize={data.pageSize || 25} total={data.total ?? data.tenants.length} onPage={setPage} />
+            </>
           : (
             <div className="aempty">
               <Icon n="building" />

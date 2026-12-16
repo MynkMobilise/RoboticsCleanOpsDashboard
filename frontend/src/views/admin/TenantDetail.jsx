@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../../admin/adminApi.js';
 import { useAdmin, usePage } from '../../admin/AdminLayout.jsx';
-import { AccessChoice, AccessNotice, Modal, RobotStatusBadge, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
+import { AccessChoice, AccessNotice, ConfirmDelete, Modal, MoreMenu, RobotStatusBadge, RoleBadge, SelectField, StatusBadge, fieldErrors, fmtDate, fmtDateTime, initials, makePassword } from '../../admin/ui.jsx';
 import { Field, FormError, isEmail } from '../../auth/AuthShell.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
@@ -75,14 +75,18 @@ export function TenantDetail() {
     { h: 'Added', f: (u) => fmtDate(u.createdAt) },
     { h: 'Actions', f: (u) => (
       <div className="aacts" aria-busy={rowBusy === u.id}>
+        <button className="btn sm" disabled={!!rowBusy} onClick={() => setDlg({ kind: 'editUser', user: u })}>Edit</button>
         {u.role === 'TENANT_ADMIN'
           ? <button className="btn sm" disabled={!!rowBusy || lastAdmin(u)} title={lastAdmin(u) ? LAST : undefined} onClick={() => patchUser(u, { role: 'TENANT_USER' }, `${u.name} is now a user`)}>Make user</button>
           : <button className="btn sm" disabled={!!rowBusy || u.status !== 'ACTIVE'} onClick={() => patchUser(u, { role: 'TENANT_ADMIN' }, `${u.name} is now a tenant admin`)}>Make admin</button>}
-        {u.status === 'ACTIVE'
-          ? <button className="btn sm" disabled={!!rowBusy || lastAdmin(u)} title={lastAdmin(u) ? LAST : undefined} onClick={() => patchUser(u, { status: 'INACTIVE' }, `${u.name} can no longer sign in`)}>Deactivate</button>
-          : <button className="btn sm" disabled={!!rowBusy} onClick={() => patchUser(u, { status: 'ACTIVE' }, `${u.name} can sign in again`)}>Activate</button>}
-        <button className="btn sm" disabled={!!rowBusy || u.status !== 'ACTIVE'} onClick={() => sendLink(u)}>{u.hasPassword ? 'Email reset link' : 'Resend invite'}</button>
-        <button className="btn sm" disabled={!!rowBusy} onClick={() => setDlg({ kind: 'password', user: u })}>Set password</button>
+        <MoreMenu label={`More actions for ${u.name}`} items={[
+          [u.hasPassword ? 'Email reset link' : 'Resend invite', () => sendLink(u), { disabled: !!rowBusy || u.status !== 'ACTIVE' }],
+          ['Set password', () => setDlg({ kind: 'password', user: u }), { disabled: !!rowBusy }],
+          u.status === 'ACTIVE'
+            ? ['Deactivate', () => patchUser(u, { status: 'INACTIVE' }, `${u.name} can no longer sign in`), { disabled: !!rowBusy || lastAdmin(u), title: lastAdmin(u) ? LAST : undefined }]
+            : ['Activate', () => patchUser(u, { status: 'ACTIVE' }, `${u.name} can sign in again`), { disabled: !!rowBusy }],
+          ['Remove user', () => setDlg({ kind: 'removeUser', user: u }), { danger: true, disabled: !!rowBusy || lastAdmin(u), title: lastAdmin(u) ? LAST : undefined }],
+        ]} />
       </div>
     ) },
   ];
@@ -102,6 +106,7 @@ export function TenantDetail() {
             <button className={'btn' + (t.status === 'ACTIVE' ? ' danger' : '')} onClick={() => setDlg({ kind: 'status' })}>
               {t.status === 'ACTIVE' ? 'Suspend tenant' : 'Reactivate tenant'}
             </button>
+            <MoreMenu label="More tenant actions" items={[['Delete tenant…', () => setDlg({ kind: 'deleteTenant' }), { danger: true }]]} />
           </div>
         )}>
         {t.status === 'SUSPENDED' && <div className="auth-err"><span>This tenant is suspended. None of its users can sign in.</span></div>}
@@ -130,6 +135,21 @@ export function TenantDetail() {
       {dlg?.kind === 'edit' && <EditTenant t={t} onClose={close} onSaved={(d) => { setData(d); close(); toast('Tenant details saved'); }} />}
       {dlg?.kind === 'status' && <ToggleStatus t={t} onClose={close} onSaved={(d) => { setData(d); close(); toast(d.tenant.status === 'ACTIVE' ? 'Tenant reactivated' : 'Tenant suspended'); }} />}
       {dlg?.kind === 'add' && <AddUser t={t} onClose={close} onSaved={async (u, pw, invite) => { await reload(); close(); setCreds(invite ? { invite, email: u.email, title: `${u.name} added.` } : { title: `${u.name} added. Share these sign-in details with them.`, email: u.email, password: pw }); setEmailsKey((k) => k + 1); toast(`${u.name} added`); }} />}
+      {dlg?.kind === 'editUser' && <EditUser t={t} u={dlg.user} onClose={close} onSaved={async (u) => { close(); await reload(); toast(`${u.name} saved`); }} />}
+      {dlg?.kind === 'removeUser' && (
+        <ConfirmDelete title={`Remove ${dlg.user.name}?`} sub={dlg.user.email} action="Remove user" onClose={close}
+          onConfirm={async () => { await adminApi.deleteUser(t.id, dlg.user.id); close(); await reload(); setEmailsKey((k) => k + 1); toast(`${dlg.user.name} removed`); }}>
+          They lose access right away and are removed from {t.name}. Emails already sent stay in the log. To keep the account but block sign-in, use Deactivate instead.
+        </ConfirmDelete>
+      )}
+      {dlg?.kind === 'deleteTenant' && (
+        <ConfirmDelete title={`Delete ${t.name}?`} sub="This cannot be undone" action="Delete tenant" typeToConfirm={t.code} onClose={close}
+          onConfirm={async (code) => { await adminApi.deleteTenant(t.id, code); toast(`${t.name} deleted`); nav('/admin/tenants', { replace: true }); }}>
+          {t.robotCount
+            ? <>This tenant still has <b>{t.robotCount} robot{t.robotCount > 1 ? 's' : ''}</b>. Take them back to stock in the Robots section first.</>
+            : <>Deletes the tenant, its {t.userCount} user{t.userCount === 1 ? '' : 's'} and {t.siteCount ?? 0} site{t.siteCount === 1 ? '' : 's'}. Robot and email history is kept. To only block access, suspend the tenant instead.</>}
+        </ConfirmDelete>
+      )}
       {dlg?.kind === 'password' && <ResetPassword t={t} u={dlg.user} onClose={close} onSaved={async (pw) => { close(); setCreds({ title: `Password set for ${dlg.user.name}. Share the new sign-in details with them.`, email: dlg.user.email, password: pw }); await reload(); toast('Password set'); }} />}
     </>
   );
@@ -376,6 +396,44 @@ function GiveRobots({ t, onClose, onSaved }) {
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn pri" disabled={busy || !sel.size} onClick={go}>{busy ? 'Saving…' : `Give ${sel.size || ''} robot${sel.size === 1 ? '' : 's'}`}</button>
       </div>
+    </Modal>
+  );
+}
+
+function EditUser({ t, u, onClose, onSaved }) {
+  const [f, setF] = useState({ name: u.name, email: u.email, phone: u.phone || '' });
+  const [errs, setErrs] = useState({});
+  const [formErr, setFormErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const up = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  async function submit(ev) {
+    ev.preventDefault();
+    const e = {};
+    if (f.name.trim().length < 2) e.name = 'Enter the user’s full name.';
+    if (!isEmail(f.email)) e.email = 'Enter a valid email.';
+    if (f.phone && !PHONE_RE.test(f.phone.trim())) e.phone = 'Enter a valid phone number, or leave it blank.';
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true); setFormErr('');
+    try {
+      const { user } = await adminApi.updateUser(t.id, u.id, { name: f.name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim() });
+      await onSaved(user);
+    } catch (er) { setErrs(fieldErrors(er)); setFormErr(er.message); setBusy(false); }
+  }
+  const emailChanged = f.email.trim().toLowerCase() !== u.email;
+  return (
+    <Modal title="Edit user" sub={`${t.name} · ${ROLE_LABEL[u.role]}`} onClose={onClose}>
+      <FormError msg={formErr} />
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <Field id="eu-name" label="Full name" icon="user" value={f.name} onChange={up('name')} error={errs.name} />
+        <Field id="eu-email" label="Email (sign-in)" icon="mail" type="email" value={f.email} onChange={up('email')} error={errs.email}
+          hint={emailChanged ? 'They will sign in with the new email from now on.' : undefined} />
+        <Field id="eu-phone" label={<>Phone <em>optional</em></>} icon="phone" type="tel" value={f.phone} onChange={up('phone')} error={errs.phone} />
+        <div className="aform-acts">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Save user'}</button>
+        </div>
+      </form>
     </Modal>
   );
 }

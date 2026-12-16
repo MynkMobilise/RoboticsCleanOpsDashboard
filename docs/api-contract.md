@@ -92,13 +92,16 @@ the frontend calls them from `frontend/src/admin/adminApi.js`.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/admin/tenants?q=&status=ACTIVE\|SUSPENDED` | | `{ tenants: Tenant[], summary: { total, active, suspended, users } }` |
+| GET | `/api/admin/tenants?q=&status=ACTIVE\|SUSPENDED&page=1&pageSize=25` | | `{ tenants: Tenant[], page, pageSize, total, summary: { total, active, suspended, users } }` |
+| GET | `/api/admin/tenants/options` | | `{ tenants: [{ id, name, code, status }] }`, all tenants, for dropdowns |
+| DELETE | `/api/admin/tenants/:tenantId` | `{ confirmCode }` (the workspace ID) | `{ deleted }`; 409 while it still has robots. Deletes its users and sites |
 | POST | `/api/admin/tenants` | `{ name, code?, contactEmail?, contactPhone?, city?, address?, fleetSize?, admin: { name, email, phone?, sendInvite = true, password? } }` | `{ tenant, users, invite }` (201) |
 | GET | `/api/admin/tenants/:tenantId` | | `{ tenant, users }` |
 | PATCH | `/api/admin/tenants/:tenantId` | any of `name, code, contactEmail, contactPhone, city, address, fleetSize, status` | `{ tenant, users }` |
 | GET | `/api/admin/tenants/:tenantId/users` | | `{ users }` |
 | POST | `/api/admin/tenants/:tenantId/users` | `{ name, email, phone?, role: TENANT_ADMIN\|TENANT_USER, sendInvite = true, password? }` | `{ user, invite }` (201) |
 | PATCH | `/api/admin/tenants/:tenantId/users/:userId` | any of `name, email, phone, role, status: ACTIVE\|INACTIVE, password` | `{ user }` |
+| DELETE | `/api/admin/tenants/:tenantId/users/:userId` | | `{ deleted }`; 409 for the last active tenant admin |
 | POST | `/api/admin/tenants/:tenantId/users/:userId/email-link` | `{}` | `{ invite }`: invite link if the user has no password yet, else a reset link |
 | GET | `/api/admin/tenants/:tenantId/emails` | | `{ emails }`: last 50 emails to this tenant's users |
 
@@ -126,11 +129,12 @@ Super admin session required. `backend/src/routes/adminRobots.js`, called from `
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/admin/robots?q=&status=ACTIVE\|MAINTENANCE\|RETIRED&tenant=<id>\|none` | | `{ robots: Robot[], summary: { total, assigned, unassigned, maintenance, retired } }` |
+| GET | `/api/admin/robots?q=&status=ACTIVE\|MAINTENANCE\|RETIRED&tenant=<id>\|none&page=1&pageSize=25` | | `{ robots: Robot[], page, pageSize, total, summary: { total, assigned, unassigned, maintenance, retired } }` |
 | POST | `/api/admin/robots` | `{ serialNo, name?, manufacturer?, model?, keenonDeviceId?, purchaseDate?, warrantyUntil?, notes?, tenantId? }` | `{ robot }` (201) |
 | POST | `/api/admin/robots/bulk` | `{ serialNos: [], manufacturer?, model?, purchaseDate?, warrantyUntil?, tenantId? }` | `{ robots }` (201); all or nothing |
 | GET | `/api/admin/robots/:robotId` | | `{ robot, history }` |
 | PATCH | `/api/admin/robots/:robotId` | any robot field, `status` | `{ robot }` |
+| DELETE | `/api/admin/robots/:robotId` | | `{ deleted }`; only robots in stock (409 otherwise) |
 | POST | `/api/admin/robots/assign` | `{ robotIds: [], tenantId: <id> \| null }` | `{ robots, changed }`; null takes robots back to stock |
 | GET | `/api/admin/tenants/:tenantId/robots` | | `{ robots, sites }` |
 
@@ -147,6 +151,7 @@ Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` ca
 | GET | `/api/tenant/sites` | | `{ sites }` with `robotCount` |
 | POST | `/api/tenant/sites` | `{ name, code?, address?, city?, floors?, contactName?, contactPhone?, status? }` | `{ site }` (201); names unique per tenant |
 | PATCH | `/api/tenant/sites/:siteId` | any site field | `{ site }` |
+| DELETE | `/api/tenant/sites/:siteId` | | `{ deleted }`; only sites with no robots |
 | GET | `/api/tenant/robots` | | `{ robots }`: only this tenant's robots |
 | POST | `/api/tenant/robots/map` | `{ robotIds: [], siteId: <id> \| null }` | `{ robots, changed }` |
 

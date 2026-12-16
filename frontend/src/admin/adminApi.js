@@ -23,7 +23,10 @@ async function req(method, path, body) {
 }
 
 const http = {
-  listTenants: ({ q = '', status = '' } = {}) => req('GET', `/admin/tenants?${new URLSearchParams({ q, status })}`),
+  listTenants: ({ q = '', status = '', page = 1, pageSize = 25 } = {}) => req('GET', `/admin/tenants?${new URLSearchParams({ q, status, page, pageSize })}`),
+  tenantOptions: () => req('GET', '/admin/tenants/options'),
+  deleteTenant: (id, confirmCode) => req('DELETE', `/admin/tenants/${id}`, { confirmCode }),
+  deleteUser: (tenantId, userId) => req('DELETE', `/admin/tenants/${tenantId}/users/${userId}`),
   createTenant: (b) => req('POST', '/admin/tenants', b),
   getTenant: (id) => req('GET', `/admin/tenants/${id}`),
   updateTenant: (id, b) => req('PATCH', `/admin/tenants/${id}`, b),
@@ -32,7 +35,8 @@ const http = {
   emailLink: (tenantId, userId) => req('POST', `/admin/tenants/${tenantId}/users/${userId}/email-link`, {}),
   listEmails: (tenantId) => req('GET', `/admin/tenants/${tenantId}/emails`),
   tenantRobots: (tenantId) => req('GET', `/admin/tenants/${tenantId}/robots`),
-  listRobots: ({ q = '', status = '', tenant = '' } = {}) => req('GET', `/admin/robots?${new URLSearchParams({ q, status, tenant })}`),
+  listRobots: ({ q = '', status = '', tenant = '', page = 1, pageSize = 25 } = {}) => req('GET', `/admin/robots?${new URLSearchParams({ q, status, tenant, page, pageSize })}`),
+  deleteRobot: (id) => req('DELETE', `/admin/robots/${id}`),
   getRobot: (id) => req('GET', `/admin/robots/${id}`),
   createRobot: (b) => req('POST', '/admin/robots', b),
   bulkRobots: (b) => req('POST', '/admin/robots/bulk', b),
@@ -74,7 +78,7 @@ function freeCode(d, name) {
 const meId = () => { try { return JSON.parse(localStorage.getItem('cleanops.session') || sessionStorage.getItem('cleanops.session')).user.id || null; } catch { return null; } };
 
 const mock = {
-  async listTenants({ q = '', status = '' } = {}) {
+  async listTenants({ q = '', status = '', page = 1, pageSize = 25 } = {}) {
     await wait(300);
     const d = load();
     const s = q.trim().toLowerCase();
@@ -84,7 +88,8 @@ const mock = {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const active = d.tenants.filter((t) => t.status === 'ACTIVE').length;
     return {
-      tenants: rows.map((t) => view(d, t)),
+      tenants: rows.slice((page - 1) * pageSize, page * pageSize).map((t) => view(d, t)),
+      page, pageSize, total: rows.length,
       summary: { total: d.tenants.length, active, suspended: d.tenants.length - active, users: d.users.filter((u) => u.tenantId).length },
     };
   },
@@ -194,7 +199,7 @@ Object.assign(mock, {
       sites: d.sites.filter((x) => x.tenantId === Number(tenantId)).map((x) => ({ id: x.id, name: x.name, city: x.city, status: x.status, robotCount: d.robots.filter((r) => r.siteId === x.id).length })),
     };
   },
-  async listRobots({ q = '', status = '', tenant = '' } = {}) {
+  async listRobots({ q = '', status = '', tenant = '', page = 1, pageSize = 25 } = {}) {
     await wait(300);
     const d = load();
     const s = q.trim().toLowerCase();
@@ -205,7 +210,8 @@ Object.assign(mock, {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
     const all = d.robots;
     return {
-      robots: rows.map((r) => robotView(d, r)),
+      robots: rows.slice((page - 1) * pageSize, page * pageSize).map((r) => robotView(d, r)),
+      page, pageSize, total: rows.length,
       summary: { total: all.length, assigned: all.filter((r) => r.tenantId).length, unassigned: all.filter((r) => !r.tenantId && r.status !== 'RETIRED').length,
         maintenance: all.filter((r) => r.status === 'MAINTENANCE').length, retired: all.filter((r) => r.status === 'RETIRED').length },
     };
@@ -278,6 +284,52 @@ Object.assign(mock, {
     });
   },
 });
+Object.assign(mock, {
+  async tenantOptions() {
+    await wait(150);
+    return { tenants: load().tenants.map(({ id, name, code, status }) => ({ id, name, code, status })).sort((a, b) => a.name.localeCompare(b.name)) };
+  },
+  async deleteTenant(id, confirmCode) {
+    await wait();
+    return tx((d) => {
+      const t = findTenant(d, id);
+      if ((confirmCode || '').trim().toLowerCase() !== t.code) throw new ApiError(400, `Type the workspace ID "${t.code}" to confirm.`, { confirmCode: 'Does not match.' });
+      const n = d.robots.filter((r) => r.tenantId === t.id).length;
+      if (n) throw new ApiError(409, `${t.name} still has ${n} robot${n > 1 ? 's' : ''}. Take ${n > 1 ? 'them' : 'it'} back to stock first.`);
+      const gone = new Set(d.users.filter((u) => u.tenantId === t.id).map((u) => u.id));
+      d.users = d.users.filter((u) => !gone.has(u.id));
+      d.tokens = d.tokens.filter((x) => !gone.has(x.userId));
+      d.sites = d.sites.filter((x) => x.tenantId !== t.id);
+      d.tenants = d.tenants.filter((x) => x.id !== t.id);
+      return { deleted: { id: t.id, name: t.name } };
+    });
+  },
+  async deleteUser(tenantId, userId) {
+    await wait();
+    return tx((d) => {
+      const u = d.users.find((x) => x.id === Number(userId) && x.tenantId === Number(tenantId));
+      if (!u) throw new ApiError(404, 'User not found in this tenant.');
+      if (u.role === 'TENANT_ADMIN' && u.status === 'ACTIVE' && !d.users.some((x) => x.tenantId === u.tenantId && x.id !== u.id && x.role === 'TENANT_ADMIN' && x.status === 'ACTIVE')) {
+        throw new ApiError(409, 'This is the only active tenant admin. Make another user admin before removing them.');
+      }
+      d.users = d.users.filter((x) => x.id !== u.id);
+      d.tokens = d.tokens.filter((x) => x.userId !== u.id);
+      return { deleted: { id: u.id } };
+    });
+  },
+  async deleteRobot(id) {
+    await wait();
+    return tx((d) => {
+      const r = d.robots.find((x) => x.id === Number(id));
+      if (!r) throw new ApiError(404, 'Robot not found.');
+      if (r.tenantId) throw new ApiError(409, 'This robot belongs to a tenant. Take it back to stock before deleting it.');
+      d.robots = d.robots.filter((x) => x.id !== r.id);
+      d.robotEvents = d.robotEvents.filter((e) => e.robotId !== r.id);
+      return { deleted: { id: r.id, serialNo: r.serialNo } };
+    });
+  },
+});
+
 function checkSerialFormat(x) {
   const s = x.trim().toUpperCase();
   if (!SERIAL_RE.test(s)) throw new ApiError(400, `"${x}" is not a valid serial number.`);

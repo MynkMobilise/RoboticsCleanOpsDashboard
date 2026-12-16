@@ -191,3 +191,38 @@ test('forgot password answers the same for unknown emails and sends a reset link
   assert.match(outbox.at(-1).subject, /password was changed/);
   assert.equal((await call('POST', '/auth/tenant/login', { email: 'ravi@acme.test', password: 'changed123' }, { useCookie: false })).status, 200);
 });
+
+test('edit a user\'s name, email and phone', async () => {
+  const u = await prisma.user.findUnique({ where: { email: 'neha@acme.test' } });
+  const r = await call('PATCH', `/admin/tenants/${tenantId}/users/${u.id}`, { name: 'Neha G', email: 'NEHA.G@acme.test', phone: '' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.user.email, 'neha.g@acme.test');
+  assert.equal(r.body.user.phone, null);
+  assert.equal((await call('PATCH', `/admin/tenants/${tenantId}/users/${u.id}`, { email: 'ravi@acme.test' })).status, 409);
+});
+
+test('remove a user, but never the last active admin', async () => {
+  const admins = await prisma.user.findMany({ where: { tenantId, role: 'TENANT_ADMIN', status: 'ACTIVE' } });
+  assert.equal(admins.length, 1);
+  assert.equal((await call('DELETE', `/admin/tenants/${tenantId}/users/${admins[0].id}`)).status, 409);
+  const u = await prisma.user.findUnique({ where: { email: 'neha.g@acme.test' } });
+  assert.equal((await call('DELETE', `/admin/tenants/${tenantId}/users/${u.id}`)).status, 200);
+  assert.equal(await prisma.user.count({ where: { id: u.id } }), 0);
+  const logs = await call('GET', `/admin/tenants/${tenantId}/emails`);
+  assert.ok(logs.body.emails.some((e) => e.toEmail === 'neha@acme.test'), 'email history is kept');
+});
+
+test('tenant list pages', async () => {
+  for (const n of [1, 2, 3]) await call('POST', '/admin/tenants', { name: `Page Co ${n}`, admin: { name: `Admin ${n}`, email: `a${n}@page.test`, password: 'secret123', sendInvite: false } });
+  const p = await call('GET', '/admin/tenants?pageSize=2&page=2');
+  assert.equal(p.body.total, 4);
+  assert.equal(p.body.tenants.length, 2);
+  assert.equal(p.body.page, 2);
+});
+
+test('tenant options list every tenant for dropdowns', async () => {
+  const r = await call('GET', '/admin/tenants/options');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.tenants.length, 4);
+  assert.deepEqual(Object.keys(r.body.tenants[0]).sort(), ['code', 'id', 'name', 'status']);
+});

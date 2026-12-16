@@ -78,10 +78,19 @@ export const signupBody = z.object({
   password,
 });
 
+/** ?page=1&pageSize=25 (pageSize up to 100). */
+export const paging = {
+  page: z.preprocess(blank, z.coerce.number().int().min(1).default(1)),
+  pageSize: z.preprocess(blank, z.coerce.number().int().min(1).max(100).default(25)),
+};
+
 export const listQuery = z.object({
   q: z.preprocess(blank, str(100).optional()),
   status: z.preprocess(blank, z.enum(['ACTIVE', 'SUSPENDED']).optional()),
+  ...paging,
 });
+
+export const deleteTenantBody = z.object({ confirmCode: z.string().trim().toLowerCase() });
 
 // ---- robot master and sites ----------------------------------------------
 const nul = (v) => (typeof v === 'string' && v.trim() === '' ? null : v);
@@ -117,6 +126,7 @@ export const robotListQuery = z.object({
   status: z.preprocess(blank, z.enum(['ACTIVE', 'MAINTENANCE', 'RETIRED']).optional()),
   /** a tenant id, or "none" for robots not given to any tenant */
   tenant: z.preprocess(blank, z.union([z.literal('none'), id]).optional()),
+  ...paging,
 });
 
 export const siteBody = z.object({

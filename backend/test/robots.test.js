@@ -119,3 +119,44 @@ test('retired robots cannot be given to a tenant', async () => {
   const back = await call('root', 'POST', '/admin/robots/assign', { robotIds: [ids[1]], tenantId: null });
   assert.equal(back.body.robots[0].tenantId, null);
 });
+
+test('robot list pages', async () => {
+  const p1 = await call('root', 'GET', '/admin/robots?pageSize=4&page=1');
+  const p2 = await call('root', 'GET', '/admin/robots?pageSize=4&page=2');
+  assert.equal(p1.body.total, 6);
+  assert.equal(p1.body.robots.length, 4);
+  assert.equal(p2.body.robots.length, 2);
+  assert.equal(new Set([...p1.body.robots, ...p2.body.robots].map((r) => r.id)).size, 6);
+});
+
+test('only robots in stock can be deleted', async () => {
+  assert.equal((await call('root', 'DELETE', `/admin/robots/${ids[2]}`)).status, 409);
+  const free = (await prisma.robot.findUnique({ where: { serialNo: 'C40-0001' } })).id;
+  const r = await call('root', 'DELETE', `/admin/robots/${free}`);
+  assert.equal(r.status, 200);
+  assert.equal(await prisma.robot.count({ where: { id: free } }), 0);
+});
+
+test('tenant admin can delete only an empty site', async () => {
+  const sites = (await call('priya', 'GET', '/tenant/sites')).body.sites;
+  const full = sites.find((s) => s.robotCount > 0);
+  assert.equal((await call('priya', 'DELETE', `/tenant/sites/${full.id}`)).status, 409);
+  const empty = await call('priya', 'POST', '/tenant/sites', { name: 'Temp' });
+  assert.equal((await call('ravi', 'DELETE', `/tenant/sites/${empty.body.site.id}`)).status, 403);
+  assert.equal((await call('priya', 'DELETE', `/tenant/sites/${empty.body.site.id}`)).status, 200);
+});
+
+test('a tenant with robots cannot be deleted; after taking them back it can, with its users and sites', async () => {
+  const wrong = await call('root', 'DELETE', `/admin/tenants/${acme.id}`, { confirmCode: 'nope' });
+  assert.equal(wrong.status, 400);
+  const blocked = await call('root', 'DELETE', `/admin/tenants/${acme.id}`, { confirmCode: 'acme' });
+  assert.equal(blocked.status, 409);
+  const left = (await call('root', 'GET', `/admin/robots?tenant=${acme.id}`)).body.robots.map((r) => r.id);
+  await call('root', 'POST', '/admin/robots/assign', { robotIds: left, tenantId: null });
+  const ok = await call('root', 'DELETE', `/admin/tenants/${acme.id}`, { confirmCode: 'ACME' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(await prisma.user.count({ where: { email: { endsWith: '@acme.test' } } }), 0);
+  assert.equal(await prisma.site.count({ where: { tenantId: acme.id } }), 0);
+  assert.ok(await prisma.robotAssignment.count() > 0, 'robot history is kept');
+  assert.equal((await call('priya', 'GET', '/tenant/sites')).status, 401, 'deleted users are signed out');
+});

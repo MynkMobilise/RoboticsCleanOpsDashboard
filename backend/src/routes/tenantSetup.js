@@ -72,3 +72,13 @@ tenantRouter.post('/robots/map', adminOnly, async (req, res) => {
   const out = await prisma.robot.findMany({ where: { id: { in: ids } }, include: ROBOT_INCLUDE, orderBy: { serialNo: 'asc' } });
   res.json({ robots: out.map(robotView), changed: changing.length });
 });
+
+/** Deletes a site that has no robots (move them to another site or unmap them first). */
+tenantRouter.delete('/sites/:siteId', adminOnly, async (req, res) => {
+  const id = intParam(req.params.siteId, 'site');
+  const s = await prisma.site.findFirst({ where: { id, tenantId: req.user.tenantId }, include: { _count: { select: { robots: true } } } });
+  if (!s) throw notFound('Site not found.');
+  if (s._count.robots) throw conflict(`${s.name} still has ${s._count.robots} robot${s._count.robots > 1 ? 's' : ''}. Move or unmap ${s._count.robots > 1 ? 'them' : 'it'} first.`);
+  await prisma.site.delete({ where: { id } });
+  res.json({ deleted: { id, name: s.name } });
+});

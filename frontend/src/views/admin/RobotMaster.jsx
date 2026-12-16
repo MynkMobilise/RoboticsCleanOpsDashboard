@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../../admin/adminApi.js';
 import { useAdmin, usePage } from '../../admin/AdminLayout.jsx';
-import { Modal, RobotStatusBadge, SelectField, fieldErrors, fmtDate, fmtDateTime } from '../../admin/ui.jsx';
+import { ConfirmDelete, Modal, Pager, RobotStatusBadge, SelectField, fieldErrors, fmtDate, fmtDateTime } from '../../admin/ui.jsx';
 import { Field, FormError } from '../../auth/AuthShell.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
@@ -19,6 +19,7 @@ export function RobotMaster() {
   const tenant = params.get('tenant') || '';
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [tenants, setTenants] = useState([]);
   const [err, setErr] = useState('');
@@ -27,15 +28,15 @@ export function RobotMaster() {
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
-  useEffect(() => { adminApi.listTenants().then((d) => setTenants(d.tenants), () => {}); }, []);
+  useEffect(() => { adminApi.tenantOptions().then((d) => setTenants(d.tenants), () => {}); }, []);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      adminApi.listRobots({ q, status, tenant }).then((d) => { if (live) { setData(d); setErr(''); } }, (e) => live && setErr(e.message));
+      adminApi.listRobots({ q, status, tenant, page }).then((d) => { if (live) { setData(d); setErr(''); } }, (e) => live && setErr(e.message));
     }, q ? 250 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [q, status, tenant, tick]);
-  useEffect(() => setSel(new Set()), [q, status, tenant]);
+  }, [q, status, tenant, page, tick]);
+  useEffect(() => { setSel(new Set()); setPage(1); }, [q, status, tenant]);
 
   const rows = data?.robots || [];
   const allOn = rows.length > 0 && rows.every((r) => sel.has(r.id));
@@ -101,7 +102,10 @@ export function RobotMaster() {
         {err && <div className="auth-err" role="alert"><span>{err}</span></div>}
         {!data && !err ? <p className="amuted">Loading robots…</p> : null}
         {data && (data.summary.total
-          ? <DataTable cols={cols} rows={rows} onRow={(r) => () => setDlg({ kind: 'edit', robot: r })} className="atable" />
+          ? <>
+              <DataTable cols={cols} rows={rows} onRow={(r) => () => setDlg({ kind: 'edit', robot: r })} className="atable" />
+              <Pager page={data.page || 1} pageSize={data.pageSize || 25} total={data.total ?? rows.length} onPage={setPage} />
+            </>
           : (
             <div className="aempty">
               <Icon n="robot" /><b>No robots yet</b>
@@ -117,14 +121,84 @@ export function RobotMaster() {
         onSaved={(r, name) => { setDlg(null); setSel(new Set()); refresh(); toast(r.changed ? `${r.changed} robot${r.changed > 1 ? 's' : ''} given to ${name}` : 'Nothing changed'); }} />}
       {dlg?.kind === 'unassign' && <Unassign robots={chosen.filter((r) => r.tenantId)} onClose={() => setDlg(null)}
         onSaved={(r) => { setDlg(null); setSel(new Set()); refresh(); toast(`${r.changed} robot${r.changed > 1 ? 's' : ''} back in stock`); }} />}
-      {dlg?.kind === 'edit' && <EditRobot robot={dlg.robot} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); refresh(); toast('Robot saved'); }} />}
+      {dlg?.kind === 'edit' && <EditRobot robot={dlg.robot} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); refresh(); toast('Robot saved'); }}
+        onDelete={() => setDlg({ kind: 'delete', robot: dlg.robot })} />}
+      {dlg?.kind === 'delete' && (
+        <ConfirmDelete title={`Delete ${dlg.robot.serialNo}?`} sub="Robot master" action="Delete robot" onClose={() => setDlg(null)}
+          onConfirm={async () => { await adminApi.deleteRobot(dlg.robot.id); setDlg(null); refresh(); toast(`${dlg.robot.serialNo} deleted`); }}>
+          Use this only for a robot added by mistake. It is removed from the robot master with its history. To stop using a real robot, set its status to Retired instead.
+        </ConfirmDelete>
+      )}
     </>
   );
 }
 
 const MODEL_OPTS = [['KLEENBOT C40', 'Keenon KLEENBOT C40'], ['KLEENBOT C30', 'Keenon KLEENBOT C30'], ['Other', 'Other model']];
 
-function AddRobots({ tenants, defaultTenant, onClose, onSaved }) {
+function AddRobots(props) {
+  const [mode, setMode] = useState('one');
+  return (
+    <Modal title="Add robots" sub="Add one robot with all its details, or several at once by serial number" onClose={props.onClose} wide>
+      <div className="seg aseg" role="tablist" aria-label="How many">
+        <button role="tab" aria-selected={mode === 'one'} className={mode === 'one' ? 'on' : ''} onClick={() => setMode('one')}>One robot</button>
+        <button role="tab" aria-selected={mode === 'many'} className={mode === 'many' ? 'on' : ''} onClick={() => setMode('many')}>Several robots</button>
+      </div>
+      {mode === 'one' ? <AddOneRobot {...props} /> : <AddManyRobots {...props} />}
+    </Modal>
+  );
+}
+
+const tenantOpts = (tenants) => [['', 'Keep in stock'], ...tenants.filter((t) => t.status === 'ACTIVE').map((t) => [String(t.id), t.name])];
+
+function AddOneRobot({ tenants, defaultTenant, onClose, onSaved }) {
+  const [f, setF] = useState({ serialNo: '', name: '', model: 'KLEENBOT C40', keenonDeviceId: '', purchaseDate: '', warrantyUntil: '', notes: '', tenantId: defaultTenant });
+  const [errs, setErrs] = useState({});
+  const [formErr, setFormErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const up = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  async function submit(ev) {
+    ev.preventDefault();
+    const e = {};
+    if (!/^[A-Z0-9._/-]{3,64}$/.test(f.serialNo.trim().toUpperCase())) e.serialNo = 'Use 3–64 letters, digits, dots, dashes or slashes.';
+    if (f.model.trim().length < 2) e.model = 'Enter the model.';
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true); setFormErr('');
+    try {
+      await adminApi.createRobot({ ...f, serialNo: f.serialNo.trim().toUpperCase(), model: f.model.trim(), tenantId: f.tenantId ? Number(f.tenantId) : null });
+      onSaved(1);
+    } catch (er) { setErrs(fieldErrors(er)); setFormErr(er.message); setBusy(false); }
+  }
+  return (
+    <>
+      <FormError msg={formErr} />
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <div className="auth-row">
+          <Field id="o-serial" label="Serial number" icon="key" placeholder="C40-2412-001" value={f.serialNo} onChange={up('serialNo')} error={errs.serialNo} autoFocus />
+          <Field id="o-name" label={<>Nickname <em>optional</em></>} icon="robot" placeholder="Lobby bot" value={f.name} onChange={up('name')} />
+        </div>
+        <div className="auth-row">
+          <Field id="o-model" label="Model" icon="key" value={f.model} onChange={up('model')} error={errs.model} />
+          <Field id="o-keenon" label={<>Keenon device ID <em>optional</em></>} icon="plug" value={f.keenonDeviceId} onChange={up('keenonDeviceId')} error={errs.keenonDeviceId} />
+        </div>
+        <div className="auth-row">
+          <DateField id="o-bought" label={<>Purchase date <em>optional</em></>} value={f.purchaseDate} onChange={up('purchaseDate')} />
+          <DateField id="o-warranty" label={<>Warranty until <em>optional</em></>} value={f.warrantyUntil} onChange={up('warrantyUntil')} />
+        </div>
+        <div className="auth-row">
+          <SelectField id="o-tenant" label={<>Give to tenant <em>optional</em></>} value={f.tenantId} onChange={up('tenantId')} options={tenantOpts(tenants)} />
+          <Field id="o-notes" label={<>Notes <em>optional</em></>} icon="note" value={f.notes} onChange={up('notes')} />
+        </div>
+        <div className="aform-acts">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Adding…' : 'Add robot'}</button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function AddManyRobots({ tenants, defaultTenant, onClose, onSaved }) {
   const [f, setF] = useState({ serials: '', model: 'KLEENBOT C40', otherModel: '', purchaseDate: '', warrantyUntil: '', tenantId: defaultTenant });
   const [errs, setErrs] = useState({});
   const [formErr, setFormErr] = useState('');
@@ -149,11 +223,11 @@ function AddRobots({ tenants, defaultTenant, onClose, onSaved }) {
   }
 
   return (
-    <Modal title="Add robots" sub="Paste one serial number per line, or separate them with commas" onClose={onClose} wide>
+    <>
       <FormError msg={formErr} />
       <form className="auth-form" onSubmit={submit} noValidate>
         <div className={'af' + (errs.serials ? ' bad' : '')}>
-          <div className="af-top"><label htmlFor="r-serials">Serial numbers</label><span className="af-lbl">{serials.length ? `${serials.length} robot${serials.length > 1 ? 's' : ''}` : ''}</span></div>
+          <div className="af-top"><label htmlFor="r-serials">Serial numbers <em>one per line, or separated by commas</em></label><span className="af-lbl">{serials.length ? `${serials.length} robot${serials.length > 1 ? 's' : ''}` : ''}</span></div>
           <textarea id="r-serials" className="atext" rows={5} placeholder={'C40-2412-001\nC40-2412-002\nC40-2412-003'} value={f.serials} onChange={up('serials')} autoFocus />
           {errs.serials && <p className="af-msg">{errs.serials}</p>}
         </div>
@@ -161,19 +235,19 @@ function AddRobots({ tenants, defaultTenant, onClose, onSaved }) {
           <SelectField id="r-model" label="Model" value={f.model} onChange={up('model')} options={MODEL_OPTS} />
           {f.model === 'Other'
             ? <Field id="r-other" label="Model name" icon="key" value={f.otherModel} onChange={up('otherModel')} error={errs.otherModel} />
-            : <SelectField id="r-tenant" label="Give to tenant (optional)" value={f.tenantId} onChange={up('tenantId')} options={[['', 'Keep in stock'], ...tenants.filter((t) => t.status === 'ACTIVE').map((t) => [String(t.id), t.name])]} />}
+            : <SelectField id="r-tenant" label={<>Give to tenant <em>optional</em></>} value={f.tenantId} onChange={up('tenantId')} options={tenantOpts(tenants)} />}
         </div>
-        {f.model === 'Other' && <SelectField id="r-tenant" label="Give to tenant (optional)" value={f.tenantId} onChange={up('tenantId')} options={[['', 'Keep in stock'], ...tenants.filter((t) => t.status === 'ACTIVE').map((t) => [String(t.id), t.name])]} />}
+        {f.model === 'Other' && <SelectField id="r-tenant" label={<>Give to tenant <em>optional</em></>} value={f.tenantId} onChange={up('tenantId')} options={tenantOpts(tenants)} />}
         <div className="auth-row">
-          <DateField id="r-bought" label="Purchase date (optional)" value={f.purchaseDate} onChange={up('purchaseDate')} />
-          <DateField id="r-warranty" label="Warranty until (optional)" value={f.warrantyUntil} onChange={up('warrantyUntil')} />
+          <DateField id="r-bought" label={<>Purchase date <em>optional</em></>} value={f.purchaseDate} onChange={up('purchaseDate')} />
+          <DateField id="r-warranty" label={<>Warranty until <em>optional</em></>} value={f.warrantyUntil} onChange={up('warrantyUntil')} />
         </div>
         <div className="aform-acts">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Adding…' : `Add ${serials.length || ''} robot${serials.length === 1 ? '' : 's'}`}</button>
         </div>
       </form>
-    </Modal>
+    </>
   );
 }
 
@@ -235,7 +309,7 @@ function Unassign({ robots, onClose, onSaved }) {
   );
 }
 
-function EditRobot({ robot, onClose, onSaved }) {
+function EditRobot({ robot, onClose, onSaved, onDelete }) {
   const [f, setF] = useState({ serialNo: robot.serialNo, name: robot.name || '', model: robot.model, keenonDeviceId: robot.keenonDeviceId || '',
     purchaseDate: robot.purchaseDate || '', warrantyUntil: robot.warrantyUntil || '', notes: robot.notes || '', status: robot.status });
   const [errs, setErrs] = useState({});
@@ -272,10 +346,11 @@ function EditRobot({ robot, onClose, onSaved }) {
         </div>
         <div className="auth-row">
           <SelectField id="e-status" label="Status" value={f.status} onChange={up('status')} options={Object.entries(ROBOT_STATUS)} />
-          <Field id="e-notes" label={<>Notes <em>optional</em></>} icon="key" value={f.notes} onChange={up('notes')} />
+          <Field id="e-notes" label={<>Notes <em>optional</em></>} icon="note" value={f.notes} onChange={up('notes')} />
         </div>
         {f.status === 'RETIRED' && robot.tenantId && <p className="anote warn">Retired robots stay with their tenant until you take them back to stock.</p>}
         <div className="aform-acts">
+          <button type="button" className="btn danger aleft" disabled={!!robot.tenantId} title={robot.tenantId ? 'Take the robot back to stock before deleting it' : undefined} onClick={onDelete}>Delete</button>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Save robot'}</button>
         </div>

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { tenantApi } from '../../tenant/tenantApi.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { useDash } from '../../state/DashboardContext.jsx';
-import { Modal, RobotStatusBadge, SelectField, fieldErrors, fmtDate } from '../../admin/ui.jsx';
+import { ConfirmDelete, Modal, RobotStatusBadge, SelectField, fieldErrors, fmtDate } from '../../admin/ui.jsx';
 import { Field, FormError } from '../../auth/AuthShell.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
@@ -108,7 +108,14 @@ export function SitesRobots() {
         <DataTable cols={cols} rows={shown} className="atable" />
       </Card>
 
-      {dlg?.kind === 'site' && <SiteForm site={dlg.site} onClose={() => setDlg(null)} onSaved={async (s, isNew) => { setDlg(null); toast(isNew ? `Site ${s.name} added` : 'Site saved'); await load(); }} />}
+      {dlg?.kind === 'site' && <SiteForm site={dlg.site} onClose={() => setDlg(null)} onSaved={async (s, isNew) => { setDlg(null); toast(isNew ? `Site ${s.name} added` : 'Site saved'); await load(); }}
+        onDelete={() => setDlg({ kind: 'deleteSite', site: dlg.site })} />}
+      {dlg?.kind === 'deleteSite' && (
+        <ConfirmDelete title={`Delete ${dlg.site.name}?`} action="Delete site" onClose={() => setDlg(null)}
+          onConfirm={async () => { await tenantApi.deleteSite(dlg.site.id); setDlg(null); if (filter === String(dlg.site.id)) setFilter('all'); toast(`${dlg.site.name} deleted`); await load(); }}>
+          {dlg.site.robotCount ? `It still has ${dlg.site.robotCount} robot(s). Move them to another site or unmap them first.` : 'The site is removed. Robot history that mentions it is kept. To keep it for later, set it to Inactive instead.'}
+        </ConfirmDelete>
+      )}
       {dlg?.kind === 'map' && (
         <MapDialog count={sel.size} sites={activeSites} onClose={() => setDlg(null)} onPick={async (siteId) => { setDlg(null); await map([...sel], siteId); }} />
       )}
@@ -129,7 +136,7 @@ function MapDialog({ count, sites, onClose, onPick }) {
   );
 }
 
-function SiteForm({ site, onClose, onSaved }) {
+function SiteForm({ site, onClose, onSaved, onDelete }) {
   const [f, setF] = useState({ name: site?.name || '', city: site?.city || '', address: site?.address || '', floors: site?.floors ?? '',
     contactName: site?.contactName || '', contactPhone: site?.contactPhone || '', status: site?.status || 'ACTIVE' });
   const [errs, setErrs] = useState({});
@@ -159,7 +166,7 @@ function SiteForm({ site, onClose, onSaved }) {
       <form className="auth-form" onSubmit={submit} noValidate>
         <div className="auth-row">
           <Field id="s-name" label="Site name" icon="org" placeholder="Cyber Hub Tower B" value={f.name} onChange={up('name')} error={errs.name} />
-          <Field id="s-city" label={<>City <em>optional</em></>} icon="org" value={f.city} onChange={up('city')} />
+          <Field id="s-city" label={<>City <em>optional</em></>} icon="pin" value={f.city} onChange={up('city')} />
         </div>
         <Field id="s-address" label={<>Address <em>optional</em></>} icon="org" value={f.address} onChange={up('address')} />
         <div className="auth-row">
@@ -171,6 +178,7 @@ function SiteForm({ site, onClose, onSaved }) {
           <Field id="s-cphone" label={<>Contact phone <em>optional</em></>} icon="phone" type="tel" value={f.contactPhone} onChange={up('contactPhone')} error={errs.contactPhone} />
         </div>
         <div className="aform-acts">
+          {site && <button type="button" className="btn danger aleft" disabled={site.robotCount > 0} title={site.robotCount ? 'Move or unmap its robots first' : undefined} onClick={onDelete}>Delete site</button>}
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : site ? 'Save site' : 'Add site'}</button>
         </div>

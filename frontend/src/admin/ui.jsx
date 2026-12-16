@@ -1,6 +1,7 @@
 // Small pieces shared by the super admin pages.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ROBOT_STATUS, ROLE_LABEL, TENANT_STATUS, USER_STATUS } from '../domain/tenancy.js';
 
 export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
@@ -114,5 +115,83 @@ export function AccessNotice({ n, onClose, toast }) {
         <button className="btn sm" onClick={onClose}>Done</button>
       </div>
     </div>
+  );
+}
+
+/** "Showing 26–50 of 112" with previous/next. Hidden when everything fits on one page. */
+export function Pager({ page, pageSize, total, onPage }) {
+  if (!total || total <= pageSize) return null;
+  const last = Math.ceil(total / pageSize);
+  return (
+    <div className="apager">
+      <span>Showing {(page - 1) * pageSize + 1}–{Math.min(total, page * pageSize)} of {total}</span>
+      <button className="btn sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>‹ Previous</button>
+      <span className="amuted">Page {page} of {last}</span>
+      <button className="btn sm" disabled={page >= last} onClick={() => onPage(page + 1)}>Next ›</button>
+    </div>
+  );
+}
+
+/** Small "More" menu for row actions. items: [[label, onClick, { danger, disabled, title }]] */
+export function MoreMenu({ items, label = 'More actions' }) {
+  const [pos, setPos] = useState(null); // fixed position of the open menu, or null when closed
+  const btn = useRef(null);
+  const list = useRef(null);
+  const open = !!pos;
+  function toggle() {
+    if (open) { setPos(null); return; }
+    const r = btn.current.getBoundingClientRect();
+    const h = 44 * items.filter(Boolean).length + 12;
+    const up = r.bottom + h > innerHeight - 8;
+    setPos({ right: Math.max(8, innerWidth - r.right), ...(up ? { bottom: innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+  }
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (!list.current?.contains(e.target) && !btn.current?.contains(e.target)) setPos(null); };
+    const key = (e) => { if (e.key === 'Escape') setPos(null); };
+    const away = () => setPos(null);
+    addEventListener('mousedown', close); addEventListener('keydown', key); addEventListener('resize', away); addEventListener('scroll', away, true);
+    list.current?.querySelector('button:not(:disabled)')?.focus();
+    return () => { removeEventListener('mousedown', close); removeEventListener('keydown', key); removeEventListener('resize', away); removeEventListener('scroll', away, true); };
+  }, [open]);
+  return (
+    <>
+      <button ref={btn} className="btn sm" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={toggle}>More ▾</button>
+      {open && createPortal(
+        <div ref={list} className="amenu-list" role="menu" style={pos}>
+          {items.filter(Boolean).map(([text, fn, o = {}]) => (
+            <button key={text} role="menuitem" className={o.danger ? 'danger' : ''} disabled={o.disabled} title={o.title}
+              onClick={() => { setPos(null); fn(); }}>{text}</button>
+          ))}
+        </div>, document.body)}
+    </>
+  );
+}
+
+/** Confirmation dialog for deletes. If `typeToConfirm` is set, the user must type it first. */
+export function ConfirmDelete({ title, sub, children, typeToConfirm, action = 'Delete', onClose, onConfirm }) {
+  const [typed, setTyped] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ok = !typeToConfirm || typed.trim().toLowerCase() === typeToConfirm.toLowerCase();
+  async function go() {
+    setBusy(true); setErr('');
+    try { await onConfirm(typed.trim()); } catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return (
+    <Modal title={title} sub={sub} onClose={onClose}>
+      {err && <div className="auth-err" role="alert"><span>{err}</span></div>}
+      <div className="anote">{children}</div>
+      {typeToConfirm && (
+        <div className="af">
+          <div className="af-top"><label htmlFor="c-type">Type <b className="mono">{typeToConfirm}</b> to confirm</label></div>
+          <div className="af-box"><input id="c-type" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></div>
+        </div>
+      )}
+      <div className="aform-acts">
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn danger solid" disabled={!ok || busy} onClick={go}>{busy ? 'Deleting…' : action}</button>
+      </div>
+    </Modal>
   );
 }

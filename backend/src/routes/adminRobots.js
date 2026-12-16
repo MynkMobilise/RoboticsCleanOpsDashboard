@@ -19,21 +19,22 @@ async function assertTenant(tenantId, db = prisma) {
 }
 
 adminRobotsRouter.get('/', async (req, res) => {
-  const { q, status, tenant } = robotListQuery.parse(req.query);
+  const { q, status, tenant, page, pageSize } = robotListQuery.parse(req.query);
   const where = {
     ...(status ? { status } : {}),
     ...(tenant === 'none' ? { tenantId: null } : tenant ? { tenantId: tenant } : {}),
     ...(q ? { OR: [{ serialNo: { contains: q } }, { name: { contains: q } }, { keenonDeviceId: { contains: q } }, { model: { contains: q } }] } : {}),
   };
-  const [rows, total, assigned, retired, maintenance] = await Promise.all([
-    prisma.robot.findMany({ where, include: ROBOT_INCLUDE, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+  const [rows, matching, total, assigned, retired, maintenance] = await Promise.all([
+    prisma.robot.findMany({ where, include: ROBOT_INCLUDE, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
+    prisma.robot.count({ where }),
     prisma.robot.count(),
     prisma.robot.count({ where: { tenantId: { not: null } } }),
     prisma.robot.count({ where: { status: 'RETIRED' } }),
     prisma.robot.count({ where: { status: 'MAINTENANCE' } }),
   ]);
   const unassigned = await prisma.robot.count({ where: { tenantId: null, status: { not: 'RETIRED' } } });
-  res.json({ robots: rows.map(robotView), summary: { total, assigned, unassigned, maintenance, retired } });
+  res.json({ robots: rows.map(robotView), page, pageSize, total: matching, summary: { total, assigned, unassigned, maintenance, retired } });
 });
 
 adminRobotsRouter.post('/', async (req, res) => {
@@ -111,4 +112,14 @@ adminRobotsRouter.post('/assign', async (req, res) => {
   });
   const out = await prisma.robot.findMany({ where: { id: { in: ids } }, include: ROBOT_INCLUDE, orderBy: { id: 'asc' } });
   res.json({ robots: out.map(robotView), changed: changing.length });
+});
+
+/** Deletes a robot entered by mistake. Only robots in stock; a robot with a tenant must be taken back first. */
+adminRobotsRouter.delete('/:robotId', async (req, res) => {
+  const id = intParam(req.params.robotId, 'robot');
+  const r = await prisma.robot.findUnique({ where: { id } });
+  if (!r) throw notFound('Robot not found.');
+  if (r.tenantId) throw conflict('This robot belongs to a tenant. Take it back to stock before deleting it.');
+  await prisma.robot.delete({ where: { id } });
+  res.json({ deleted: { id, serialNo: r.serialNo } });
 });
