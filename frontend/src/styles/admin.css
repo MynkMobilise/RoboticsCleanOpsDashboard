@@ -45,8 +45,12 @@
 .acreds b{font-weight:700}.acreds p{margin:4px 0;font-size:13px;line-height:1.9}.acreds small{font-size:12px;opacity:.85}
 .acreds-acts{display:flex;gap:6px;flex:none}
 
-.amodal-bg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(0,20,50,.45);backdrop-filter:blur(3px);animation:fadein .15s}
-.amodal{width:100%;max-width:440px;max-height:calc(100vh - 40px);overflow:auto;padding:20px 22px;gap:14px;animation:rise .25s cubic-bezier(.2,.7,.2,1) both}
+/* No backdrop blur and no fade on the dialog itself: blurring the animated page behind it, and a see-through
+   dialog while it fades in, made the page show through the form for a few frames when a dialog opened. */
+.amodal-bg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(0,20,50,.5);animation:fadein .12s ease-out}
+.amodal{width:100%;max-width:440px;max-height:calc(100vh - 40px);overflow:auto;padding:20px 22px;gap:14px;background:#fff;animation:pop .16s ease-out}
+@keyframes pop{from{transform:translateY(6px) scale(.985)}}
+@media (prefers-reduced-motion:reduce){.amodal-bg,.amodal{animation:none}}
 .amodal.wide{max-width:640px}
 .amodal-x{border:0;background:none;font-size:24px;line-height:1;color:var(--muted);padding:0 4px;cursor:pointer}.amodal-x:hover{color:var(--navy)}
 @keyframes fadein{from{opacity:0}}
