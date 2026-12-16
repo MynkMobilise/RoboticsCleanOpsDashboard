@@ -10,6 +10,7 @@ import { sendMail } from '../lib/mailer.js';
 import { passwordChangedEmail, welcomeEmail } from '../lib/emails.js';
 import { emailResetLink, findToken } from '../lib/tokens.js';
 import { badRequest } from '../lib/http.js';
+import { audit } from '../lib/audit.js';
 
 export const authRouter = Router();
 
@@ -20,7 +21,14 @@ async function login(req, res, { superAdmin }) {
   const user = await prisma.user.findUnique({ where: { email }, include: { tenant: true } });
   // Same message whether the email is unknown or the password is wrong.
   if (user && !user.passwordHash) throw unauthorized('Your account is not set up yet. Use the link in your invite email, or ask your admin to resend it.');
-  if (!user || !(await checkPassword(password, user.passwordHash))) throw unauthorized(BAD_LOGIN);
+  if (!user || !(await checkPassword(password, user.passwordHash))) {
+    await audit(req, {
+      action: 'LOGIN_FAILED', entityType: 'USER', entityId: user?.id, entityLabel: email, tenantId: user?.tenantId,
+      summary: user ? `Wrong password for ${email}` : `Sign-in attempt with unknown email ${email}`,
+      actor: user ? { id: user.id, name: user.name, role: user.role } : { name: email },
+    });
+    throw unauthorized(BAD_LOGIN);
+  }
   if ((user.role === 'SUPER_ADMIN') !== superAdmin) {
     throw unauthorized(superAdmin ? 'This is not a super admin account. Use tenant sign in.' : 'Super admins sign in at /admin/login.');
   }
@@ -29,6 +37,7 @@ async function login(req, res, { superAdmin }) {
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   await startSession(req, res, user, req.body.remember !== false);
+  await audit(req, { action: 'LOGIN', entityType: 'USER', entityId: user.id, entityLabel: user.email, tenantId: user.tenantId, summary: `${user.name} signed in`, actor: user });
   res.json(sessionView(user));
 }
 
@@ -46,11 +55,16 @@ authRouter.post('/tenant/signup', async (req, res) => {
     },
   });
   const admin = await prisma.user.findUnique({ where: { email: b.email } });
+  await audit(req, { action: 'TENANT_SIGNED_UP', entityType: 'TENANT', entityId: tenant.id, entityLabel: tenant.name, tenantId: tenant.id, summary: `${b.name} signed up ${tenant.name} (${tenant.code})`, actor: admin });
   await sendMail({ to: b.email, ...welcomeEmail({ name: b.name, tenantName: tenant.name, code: tenant.code, url: `${config.appUrl}/login` }), template: 'welcome', userId: admin.id, tenantId: tenant.id });
   res.status(201).json({ tenant: { id: tenant.id, name: tenant.name, code: tenant.code } });
 });
 
-authRouter.post('/logout', async (req, res) => { await endSession(req, res); res.json({}); });
+authRouter.post('/logout', async (req, res) => {
+  const user = await endSession(req, res);
+  if (user) await audit(req, { action: 'LOGOUT', entityType: 'USER', entityId: user.id, entityLabel: user.name, tenantId: user.tenantId, summary: `${user.name} signed out`, actor: user });
+  res.json({});
+});
 
 authRouter.get('/me', requireUser, (req, res) => res.json(sessionView(req.user)));
 
@@ -91,6 +105,10 @@ authRouter.post('/password/set', async (req, res) => {
     prisma.userToken.updateMany({ where: { userId: t.userId, usedAt: null }, data: { usedAt: new Date() } }),
     endAllSessions(t.userId),
   ]);
+  await audit(req, {
+    action: hadPassword ? 'PASSWORD_RESET' : 'INVITE_ACCEPTED', entityType: 'USER', entityId: t.userId, entityLabel: t.user.email, tenantId: t.user.tenantId,
+    summary: hadPassword ? `${t.user.name} reset their password with an emailed link` : `${t.user.name} accepted their invite and set a password`, actor: t.user,
+  });
   if (hadPassword) await sendMail({ to: t.user.email, ...passwordChangedEmail({ name: t.user.name }), template: 'password-changed', userId: t.userId, tenantId: t.user.tenantId });
   res.json({ email: t.user.email, role: t.user.role === 'SUPER_ADMIN' ? 'superadmin' : 'tenant' });
 });

@@ -7,6 +7,7 @@ import { ApiError, load, mockAccessLink, tx, wait } from '../mock/db.js';
 
 import { notifyUnauthorized } from '../api/session.js';
 import { contractState } from '../domain/tenancy.js';
+import { mockListAudit, withAudit } from '../mock/audit.js';
 
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -49,6 +50,7 @@ const http = {
   createContract: (b) => req('POST', '/admin/contracts', b),
   updateContract: (id, b) => req('PATCH', `/admin/contracts/${id}`, b),
   deleteContract: (id) => req('DELETE', `/admin/contracts/${id}`),
+  listAudit: (f = {}) => req('GET', `/admin/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
 };
 
 // ---- mock: mirrors backend/src/routes/adminTenants.js ----------------------
@@ -474,5 +476,30 @@ mock.overview = async () => {
   };
   return o;
 };
+
+mock.listAudit = (f) => mockListAudit(f);
+const n = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
+const SER = (rs) => rs.map((r) => r.serialNo).join(', ');
+withAudit(mock, {
+  createTenant: (_, r) => ({ action: 'TENANT_CREATED', entityType: 'TENANT', entityId: r.tenant.id, entityLabel: r.tenant.name, tenantId: r.tenant.id, summary: `Added tenant ${r.tenant.name} (${r.tenant.code}) with tenant admin ${r.users[0]?.name}` }),
+  updateTenant: ([id, b], r) => ({ action: b.status ? (b.status === 'SUSPENDED' ? 'TENANT_SUSPENDED' : 'TENANT_REACTIVATED') : 'TENANT_UPDATED', entityType: 'TENANT', entityId: Number(id), entityLabel: r.tenant.name, tenantId: Number(id),
+    summary: b.status ? `${b.status === 'SUSPENDED' ? 'Suspended' : 'Reactivated'} ${r.tenant.name}` : `Edited ${r.tenant.name}: ${Object.keys(b).join(', ')}` }),
+  deleteTenant: (_, r) => ({ action: 'TENANT_DELETED', entityType: 'TENANT', entityLabel: r.deleted.name, summary: `Deleted tenant ${r.deleted.name}` }),
+  addUser: ([tid], r) => ({ action: 'USER_ADDED', entityType: 'USER', entityId: r.user.id, entityLabel: r.user.email, tenantId: Number(tid), summary: `Added ${r.user.name} <${r.user.email}>` }),
+  updateUser: ([tid, , b], r) => ({ action: b.status ? (b.status === 'ACTIVE' ? 'USER_ACTIVATED' : 'USER_DEACTIVATED') : b.role ? 'USER_ROLE_CHANGED' : b.password ? 'USER_PASSWORD_SET' : 'USER_UPDATED',
+    entityType: 'USER', entityId: r.user.id, entityLabel: r.user.email, tenantId: Number(tid), summary: b.role ? `Made ${r.user.name} ${b.role === 'TENANT_ADMIN' ? 'tenant admin' : 'user'}` : `Changed ${r.user.name}: ${Object.keys(b).join(', ')}`,
+    details: b.password ? { password: 'changed' } : null }),
+  deleteUser: ([tid, uid]) => ({ action: 'USER_DELETED', entityType: 'USER', entityId: Number(uid), tenantId: Number(tid), summary: `Removed user #${uid}` }),
+  emailLink: ([tid, uid]) => ({ action: 'USER_LINK_SENT', entityType: 'USER', entityId: Number(uid), tenantId: Number(tid), summary: 'Emailed a sign-in link' }),
+  createRobot: (_, r) => ({ action: 'ROBOT_ADDED', entityType: 'ROBOT', entityId: r.robot.id, entityLabel: r.robot.serialNo, tenantId: r.robot.tenantId, summary: `Added robot ${r.robot.serialNo}` }),
+  bulkRobots: (_, r) => ({ action: 'ROBOTS_ADDED', entityType: 'ROBOT', entityLabel: n(r.robots.length, 'robot'), tenantId: r.robots[0]?.tenantId ?? null, summary: `Added ${n(r.robots.length, 'robot')} (${SER(r.robots)})` }),
+  updateRobot: ([, b], r) => ({ action: b.status ? 'ROBOT_STATUS_CHANGED' : 'ROBOT_UPDATED', entityType: 'ROBOT', entityId: r.robot.id, entityLabel: r.robot.serialNo, tenantId: r.robot.tenantId, summary: `Edited robot ${r.robot.serialNo}` }),
+  assignRobots: ([, tid], r) => (r.changed ? { action: tid ? 'ROBOTS_ASSIGNED' : 'ROBOTS_UNASSIGNED', entityType: 'ROBOT', entityLabel: n(r.changed, 'robot'), tenantId: tid || null,
+    summary: tid ? `Gave ${SER(r.robots)} to ${r.robots[0]?.tenant?.name}` : `Took ${SER(r.robots)} back to stock` } : null),
+  deleteRobot: (_, r) => ({ action: 'ROBOT_DELETED', entityType: 'ROBOT', entityLabel: r.deleted.serialNo, summary: `Deleted robot ${r.deleted.serialNo}` }),
+  createContract: (_, r) => ({ action: 'CONTRACT_ADDED', entityType: 'CONTRACT', entityId: r.contract.id, entityLabel: r.contract.contractNo, tenantId: r.contract.tenantId, summary: `Added ${r.contract.type} ${r.contract.contractNo} for ${r.contract.tenant?.name}` }),
+  updateContract: (_, r) => ({ action: 'CONTRACT_UPDATED', entityType: 'CONTRACT', entityId: r.contract.id, entityLabel: r.contract.contractNo, tenantId: r.contract.tenantId, summary: `Edited ${r.contract.contractNo}` }),
+  deleteContract: (_, r) => ({ action: 'CONTRACT_DELETED', entityType: 'CONTRACT', entityLabel: r.deleted.contractNo, summary: `Deleted ${r.deleted.contractNo}` }),
+});
 
 export const adminApi = MODE === 'http' ? http : mock;

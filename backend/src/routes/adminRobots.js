@@ -6,6 +6,9 @@ import { prisma } from '../db.js';
 import { requireRole, requireUser } from '../auth.js';
 import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { ROBOT_INCLUDE, dates, robotView } from '../lib/robots.js';
+import { audit, changes } from '../lib/audit.js';
+const serialList = (rs) => rs.length > 6 ? `${rs.slice(0, 5).map((r) => r.serialNo).join(', ')} and ${rs.length - 5} more` : rs.map((r) => r.serialNo).join(', ');
+
 import { robotAssignBody, robotBulkBody, robotCreateBody, robotListQuery, robotUpdateBody } from '../lib/schemas.js';
 
 export const adminRobotsRouter = Router();
@@ -47,6 +50,7 @@ adminRobotsRouter.post('/', async (req, res) => {
     if (b.tenantId) await db.robotAssignment.create({ data: { robotId: robot.id, action: 'ASSIGNED_TENANT', tenantId: b.tenantId, byUserId: req.user.id } });
     return db.robot.findUnique({ where: { id: robot.id }, include: ROBOT_INCLUDE });
   });
+  await audit(req, { action: 'ROBOT_ADDED', entityType: 'ROBOT', entityId: r.id, entityLabel: r.serialNo, tenantId: r.tenantId, summary: `Added robot ${r.serialNo}${r.tenant ? ` and gave it to ${r.tenant.name}` : ' to stock'}` });
   res.status(201).json({ robot: robotView(r) });
 });
 
@@ -70,6 +74,11 @@ adminRobotsRouter.post('/bulk', async (req, res) => {
     }
     return db.robot.findMany({ where: { id: { in: out } }, include: ROBOT_INCLUDE, orderBy: { id: 'asc' } });
   });
+  await audit(req, {
+    action: 'ROBOTS_ADDED', entityType: 'ROBOT', entityLabel: `${created.length} robots`, tenantId: b.tenantId ?? null,
+    summary: `Added ${created.length} robot${created.length === 1 ? '' : 's'} (${serialList(created)})${created[0]?.tenant ? ` and gave them to ${created[0].tenant.name}` : ' to stock'}`,
+    details: { robots: created.map((r) => r.serialNo) },
+  });
   res.status(201).json({ robots: created.map(robotView) });
 });
 
@@ -90,6 +99,13 @@ adminRobotsRouter.patch('/:robotId', async (req, res) => {
   const cur = await prisma.robot.findUnique({ where: { id } });
   if (!cur) throw notFound('Robot not found.');
   const r = await prisma.robot.update({ where: { id }, data: dates(b), include: ROBOT_INCLUDE });
+  const diff = changes(cur, dates(b));
+  if (Object.keys(diff).length) {
+    await audit(req, {
+      action: diff.status ? 'ROBOT_STATUS_CHANGED' : 'ROBOT_UPDATED', entityType: 'ROBOT', entityId: id, entityLabel: r.serialNo, tenantId: r.tenantId, details: diff,
+      summary: diff.status ? `Marked ${r.serialNo} as ${r.status.toLowerCase()}` : `Edited robot ${r.serialNo}: ${Object.keys(diff).join(', ')}`,
+    });
+  }
   res.json({ robot: robotView(r) });
 });
 
@@ -111,6 +127,16 @@ adminRobotsRouter.post('/assign', async (req, res) => {
     await db.robot.updateMany({ where: { id: { in: changing.map((r) => r.id) } }, data: { tenantId, siteId: null, assignedAt: tenantId ? now : null } });
   });
   const out = await prisma.robot.findMany({ where: { id: { in: ids } }, include: ROBOT_INCLUDE, orderBy: { id: 'asc' } });
+  if (changing.length) {
+    const to = tenantId ? await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }) : null;
+    const from = [...new Set(changing.map((r) => r.tenantId).filter(Boolean))];
+    await audit(req, {
+      action: tenantId ? 'ROBOTS_ASSIGNED' : 'ROBOTS_UNASSIGNED', entityType: 'ROBOT', entityId: changing.length === 1 ? changing[0].id : null,
+      entityLabel: changing.length === 1 ? changing[0].serialNo : `${changing.length} robots`, tenantId: tenantId ?? (from.length === 1 ? from[0] : null),
+      summary: tenantId ? `Gave ${serialList(changing)} to ${to.name}` : `Took ${serialList(changing)} back to stock`,
+      details: { robots: changing.map((r) => r.serialNo), ...(from.length ? { fromTenantIds: from } : {}) },
+    });
+  }
   res.json({ robots: out.map(robotView), changed: changing.length });
 });
 
@@ -121,5 +147,6 @@ adminRobotsRouter.delete('/:robotId', async (req, res) => {
   if (!r) throw notFound('Robot not found.');
   if (r.tenantId) throw conflict('This robot belongs to a tenant. Take it back to stock before deleting it.');
   await prisma.robot.delete({ where: { id } });
+  await audit(req, { action: 'ROBOT_DELETED', entityType: 'ROBOT', entityId: id, entityLabel: r.serialNo, summary: `Deleted robot ${r.serialNo} from the robot master` });
   res.json({ deleted: { id, serialNo: r.serialNo } });
 });

@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { sendMail } from './mailer.js';
 import { contractExpiryEmail } from './emails.js';
 import { contractState, today } from './contracts.js';
+import { audit } from './audit.js';
 
 export const ALERT_DAYS = [60, 30, 7, 0];
 const DAY = 864e5;
@@ -44,6 +45,11 @@ export async function runContractAlerts(now = new Date()) {
       await sendMail({ to: u.email, ...m, template: 'CONTRACT_EXPIRY', userId: u.id, tenantId: c.tenantId });
       sent++;
     }
+    await audit(null, {
+      action: 'CONTRACT_REMINDER_SENT', entityType: 'CONTRACT', entityId: c.id, entityLabel: c.contractNo, tenantId: c.tenantId, actor: null,
+      summary: `Emailed the ${stage ? `${stage}-day` : 'end-date'} reminder for ${c.contractNo} (${c.tenant.name}) to ${supers.length + admins.length} people`,
+      details: { daysLeft, to: [...supers, ...admins].map((u) => u.email) },
+    });
   }
   return { checked: due.length, sent };
 }

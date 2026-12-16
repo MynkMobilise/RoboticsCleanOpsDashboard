@@ -5,6 +5,7 @@ import { ApiError, load, tx, wait } from '../mock/db.js';
 import { logEvent, robotView } from '../admin/adminApi.js';
 
 import { notifyUnauthorized } from '../api/session.js';
+import { mockListAudit, withAudit } from '../mock/audit.js';
 
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -28,6 +29,7 @@ const http = {
   deleteSite: (id) => req('DELETE', `/tenant/sites/${id}`),
   listRobots: () => req('GET', '/tenant/robots'),
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
+  listAudit: (f = {}) => req('GET', `/tenant/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
 };
 
 // ---- mock -----------------------------------------------------------------
@@ -119,5 +121,14 @@ const mock = {
     });
   },
 };
+
+mock.listAudit = (f) => mockListAudit(f, me().tenantId);
+withAudit(mock, {
+  createSite: (_, r) => ({ action: 'SITE_ADDED', entityType: 'SITE', entityId: r.site.id, entityLabel: r.site.name, tenantId: me().tenantId, summary: `Added site ${r.site.name}` }),
+  updateSite: ([, b], r) => ({ action: 'SITE_UPDATED', entityType: 'SITE', entityId: r.site.id, entityLabel: r.site.name, tenantId: me().tenantId, summary: `Edited site ${r.site.name}: ${Object.keys(b).join(', ')}` }),
+  deleteSite: (_, r) => ({ action: 'SITE_DELETED', entityType: 'SITE', entityLabel: r.deleted.name, tenantId: me().tenantId, summary: `Deleted site ${r.deleted.name}` }),
+  mapRobots: ([, siteId], r) => (r.changed ? { action: siteId ? 'ROBOTS_MAPPED' : 'ROBOTS_UNMAPPED', entityType: siteId ? 'SITE' : 'ROBOT', tenantId: me().tenantId,
+    summary: siteId ? `Mapped ${r.robots.map((x) => x.serialNo).join(', ')} to ${r.robots[0]?.site?.name}` : `Removed ${r.robots.map((x) => x.serialNo).join(', ')} from their site` } : null),
+});
 
 export const tenantApi = MODE === 'http' ? http : mock;

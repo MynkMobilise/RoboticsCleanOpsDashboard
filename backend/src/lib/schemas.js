@@ -172,3 +172,17 @@ export const contractListQuery = z.object({
   state: z.preprocess(blank, z.enum(CONTRACT_STATES).optional()),
   ...paging,
 });
+
+// ---- audit log -----------------------------------------------------------
+export const AUDIT_ENTITIES = ['TENANT', 'USER', 'ROBOT', 'SITE', 'CONTRACT'];
+export const auditListQuery = z.object({
+  q: z.preprocess(blank, str(100).optional()),
+  tenant: z.preprocess(blank, z.union([z.literal('platform'), id]).optional()),
+  entity: z.preprocess(blank, z.enum(AUDIT_ENTITIES).optional()),
+  action: z.preprocess(blank, z.string().trim().regex(/^[A-Z_]{3,40}$/).optional()),
+  /** Leave out sign-ins and sign-outs (on by default: they are most of the rows). */
+  hideLogins: z.preprocess((v) => (v === undefined || v === '' ? true : v === 'true' || v === '1' || v === true), z.boolean()),
+  from: z.preprocess(blank, day.optional()),
+  to: z.preprocess(blank, day.optional()),
+  ...paging,
+});

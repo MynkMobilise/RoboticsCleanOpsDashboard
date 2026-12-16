@@ -10,6 +10,7 @@ import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
 import { CODE_RE, FLEET_SIZES, PHONE_RE, ROLE_LABEL, fleetLabel } from '../../domain/tenancy.js';
 import { ContractStateBadge, daysText } from './Contracts.jsx';
+import { AuditTable } from '../../admin/AuditTable.jsx';
 
 export function TenantDetail() {
   const { tenantId } = useParams();
@@ -132,6 +133,8 @@ export function TenantDetail() {
       <TenantRobots t={t} toast={toast} onChange={reload} />
 
       <TenantContracts t={t} />
+
+      <TenantActivity t={t} />
 
       <RecentEmails tenantId={t.id} refresh={emailsKey + (creds ? 1 : 0)} />
 
@@ -321,6 +324,16 @@ function RecentEmails({ tenantId, refresh }) {
   return (
     <Card title="Recent emails" sub="Invites and password emails sent to this tenant’s users">
       <DataTable cols={cols} rows={rows} className="atable" />
+    </Card>
+  );
+}
+
+/** The last 10 audit entries for this tenant. Remounts (and reloads) whenever the tenant record changes. */
+function TenantActivity({ t }) {
+  const load = useCallback((q) => adminApi.listAudit({ ...q, tenant: t.id }), [t.id]);
+  return (
+    <Card title="Recent activity" sub="The latest changes for this tenant, by Mobilise and by its admins" extra={<Link className="btn" to={`/admin/audit`}>Full audit log</Link>}>
+      <AuditTable key={t.updatedAt} load={load} compact />
     </Card>
   );
 }

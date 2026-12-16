@@ -20,6 +20,7 @@ Built so far: sign-in (session cookie), tenant self-signup, super admin APIs for
 | `robots` | `id` INT, `serial_no` (unique), manufacturer, model, `keenon_device_id` (unique, for the Keenon API later), purchase/warranty dates, `status` ACTIVE/MAINTENANCE/RETIRED, `tenant_id` INT → tenants, `site_id` INT → sites, `assigned_at` |
 | `robot_assignments` | `id` INT, `robot_id` INT → robots, `action`, `tenant_id` INT, `site_id` INT, `by_user_id` INT → users: history of every assignment |
 | `contracts` | `id` INT, `tenant_id` INT → tenants, `type` AMC/CMC, `contract_no` (unique), provider, `start_date`, `end_date`, `pm_visits`, `pm_visits_done`, `value`, scope, notes, `alerted_at_days` (last reminder sent), `created_by_id` INT → users |
+| `audit_logs` | `id` INT, `actor_id` INT → users (+ name/role copies), `tenant_id` INT → tenants, `action`, `entity_type`, `entity_id`, `entity_label`, `summary`, `details` JSON, `ip`, `created_at`: who did what, and when |
 | `contract_robots` | `id` INT, `contract_id` INT → contracts, `robot_id` INT → robots (unique pair): robots a contract covers |
 
 All primary keys are auto-increment integers and all foreign keys are integers. No UUIDs.

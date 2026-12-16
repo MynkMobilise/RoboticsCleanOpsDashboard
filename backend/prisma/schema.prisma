@@ -51,6 +51,7 @@ model Tenant {
   robots      Robot[]
   robotEvents RobotAssignment[]
   contracts   Contract[]
+  auditLogs   AuditLog[]
 
   @@index([status])
   @@map("tenants")
@@ -80,6 +81,7 @@ model User {
   robotEvents    RobotAssignment[]
   sessions       UserSession[]
   contractsCreated Contract[]    @relation("ContractCreatedBy")
+  auditLogs        AuditLog[]    @relation("AuditActor")
 
   @@index([tenantId, role])
   @@map("users")
@@ -290,4 +292,33 @@ model ContractRobot {
   @@unique([contractId, robotId])
   @@index([robotId])
   @@map("contract_robots")
+}
+
+/// Who did what, and when: one row per change (and per sign-in). Rows are never edited.
+/// actor_name/actor_role and entity_label are copies, so the row still reads right after the user or record is deleted.
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  actorId     Int?     @map("actor_id")
+  actor       User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorName   String?  @map("actor_name") @db.VarChar(120)
+  actorRole   String?  @map("actor_role") @db.VarChar(20)
+  /// The tenant the change belongs to (NULL for platform-level changes).
+  tenantId    Int?     @map("tenant_id")
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  action      String   @db.VarChar(40)
+  entityType  String   @map("entity_type") @db.VarChar(20)
+  entityId    Int?     @map("entity_id")
+  entityLabel String?  @map("entity_label") @db.VarChar(150)
+  summary     String   @db.VarChar(300)
+  /// What changed, e.g. { "status": ["ACTIVE", "SUSPENDED"] }. Never holds passwords or tokens.
+  details     Json?
+  ip          String?  @db.VarChar(45)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([action])
+  @@map("audit_logs")
 }

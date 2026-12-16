@@ -8,6 +8,9 @@ import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
 import { robotMapBody, siteBody, siteUpdateBody } from '../lib/schemas.js';
 import { CONTRACT_INCLUDE, contractView } from '../lib/contracts.js';
+import { audit, changes } from '../lib/audit.js';
+const serialList = (rs) => rs.length > 6 ? `${rs.slice(0, 5).map((r) => r.serialNo).join(', ')} and ${rs.length - 5} more` : rs.map((r) => r.serialNo).join(', ');
+
 
 export const tenantRouter = Router();
 tenantRouter.use(requireUser, requireRole('TENANT_ADMIN', 'TENANT_USER'));
@@ -30,6 +33,7 @@ tenantRouter.post('/sites', adminOnly, async (req, res) => {
   const b = siteBody.parse(req.body);
   if (await prisma.site.findFirst({ where: { tenantId: req.user.tenantId, name: b.name } })) throw conflict(SITE_DUP, { fields: { name: 'Already used.' } });
   const s = await prisma.site.create({ data: { ...b, tenantId: req.user.tenantId, createdById: req.user.id }, include: { _count: { select: { robots: true } } } });
+  await audit(req, { action: 'SITE_ADDED', entityType: 'SITE', entityId: s.id, entityLabel: s.name, tenantId: s.tenantId, summary: `Added site ${s.name}${s.city ? ` (${s.city})` : ''}` });
   res.status(201).json({ site: siteView(s) });
 });
 
@@ -42,6 +46,8 @@ tenantRouter.patch('/sites/:siteId', adminOnly, async (req, res) => {
     throw conflict(SITE_DUP, { fields: { name: 'Already used.' } });
   }
   const s = await prisma.site.update({ where: { id }, data: b, include: { _count: { select: { robots: true } } } });
+  const diff = changes(cur, b);
+  if (Object.keys(diff).length) await audit(req, { action: 'SITE_UPDATED', entityType: 'SITE', entityId: id, entityLabel: s.name, tenantId: s.tenantId, details: diff, summary: `Edited site ${s.name}: ${Object.keys(diff).join(', ')}` });
   res.json({ site: siteView(s) });
 });
 
@@ -55,8 +61,9 @@ tenantRouter.post('/robots/map', adminOnly, async (req, res) => {
   const { robotIds, siteId } = robotMapBody.parse(req.body);
   const ids = [...new Set(robotIds)];
   const tenantId = req.user.tenantId;
+  let site = null;
   if (siteId) {
-    const site = await prisma.site.findFirst({ where: { id: siteId, tenantId } });
+    site = await prisma.site.findFirst({ where: { id: siteId, tenantId } });
     if (!site) throw badRequest('That site does not belong to your organisation.');
     if (site.status !== 'ACTIVE') throw conflict('This site is inactive. Activate it before adding robots.');
   }
@@ -71,6 +78,13 @@ tenantRouter.post('/robots/map', adminOnly, async (req, res) => {
     prisma.robot.updateMany({ where: { id: { in: changing.map((r) => r.id) } }, data: { siteId } }),
   ]);
   const out = await prisma.robot.findMany({ where: { id: { in: ids } }, include: ROBOT_INCLUDE, orderBy: { serialNo: 'asc' } });
+  if (changing.length) {
+    await audit(req, {
+      action: site ? 'ROBOTS_MAPPED' : 'ROBOTS_UNMAPPED', entityType: site ? 'SITE' : 'ROBOT', entityId: site?.id ?? (changing.length === 1 ? changing[0].id : null),
+      entityLabel: site?.name ?? (changing.length === 1 ? changing[0].serialNo : `${changing.length} robots`), tenantId,
+      summary: site ? `Mapped ${serialList(changing)} to ${site.name}` : `Removed ${serialList(changing)} from their site`, details: { robots: changing.map((r) => r.serialNo) },
+    });
+  }
   res.json({ robots: out.map(robotView), changed: changing.length });
 });
 
@@ -81,6 +95,7 @@ tenantRouter.delete('/sites/:siteId', adminOnly, async (req, res) => {
   if (!s) throw notFound('Site not found.');
   if (s._count.robots) throw conflict(`${s.name} still has ${s._count.robots} robot${s._count.robots > 1 ? 's' : ''}. Move or unmap ${s._count.robots > 1 ? 'them' : 'it'} first.`);
   await prisma.site.delete({ where: { id } });
+  await audit(req, { action: 'SITE_DELETED', entityType: 'SITE', entityId: id, entityLabel: s.name, tenantId: s.tenantId, summary: `Deleted site ${s.name}` });
   res.json({ deleted: { id, name: s.name } });
 });
 

@@ -6,6 +6,7 @@ import { prisma } from '../db.js';
 import { requireRole, requireUser } from '../auth.js';
 import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { CONTRACT_INCLUDE, asDate, contractView, stateWhere } from '../lib/contracts.js';
+import { audit, changes } from '../lib/audit.js';
 import { CONTRACT_STATES, contractCreateBody, contractListQuery, contractUpdateBody } from '../lib/schemas.js';
 
 export const adminContractsRouter = Router();
@@ -74,6 +75,10 @@ adminContractsRouter.post('/', async (req, res) => {
     });
     return db.contract.findUnique({ where: { id: made.id }, include: CONTRACT_INCLUDE });
   });
+  await audit(req, {
+    action: 'CONTRACT_ADDED', entityType: 'CONTRACT', entityId: c.id, entityLabel: c.contractNo, tenantId: c.tenantId,
+    summary: `Added ${c.type} ${c.contractNo} for ${c.tenant.name}, ${b.startDate} to ${b.endDate}, covering ${c.robots.length} robot${c.robots.length === 1 ? '' : 's'}`,
+  });
   res.status(201).json({ contract: contractView(c) });
 });
 
@@ -88,9 +93,11 @@ adminContractsRouter.get('/:contractId', async (req, res) => {
 adminContractsRouter.patch('/:contractId', async (req, res) => {
   const id = intParam(req.params.contractId, 'contract');
   const b = contractUpdateBody.parse(req.body);
+  let before;
   const c = await prisma.$transaction(async (db) => {
     const cur = await db.contract.findUnique({ where: { id }, include: { robots: true } });
     if (!cur) throw notFound('Contract not found.');
+    before = cur;
     const next = { ...cur, ...data(b) };
     if (next.endDate <= next.startDate) throw badRequest('The end date must be after the start date.', { fields: { endDate: 'Must be after the start date.' } });
     if (next.pmVisitsDone > next.pmVisits) throw badRequest('Visits done cannot be more than the visits in the contract.', { fields: { pmVisitsDone: 'Too many.' } });
@@ -105,13 +112,24 @@ adminContractsRouter.patch('/:contractId', async (req, res) => {
     await db.contract.update({ where: { id }, data: { ...data(b), ...(+next.endDate !== +cur.endDate ? { alertedAt: null } : {}) } });
     return db.contract.findUnique({ where: { id }, include: CONTRACT_INCLUDE });
   });
+  const { robotIds, ...fields } = data(b); // eslint-disable-line no-unused-vars
+  const diff = changes({ ...before, value: before.value == null ? null : Number(before.value) }, fields);
+  const oldIds = before.robots.map((r) => r.robotId).sort().join(','), newIds = c.robots.map((r) => r.robotId).sort().join(',');
+  if (oldIds !== newIds) diff.robots = [before.robots.length, c.robots.length];
+  if (Object.keys(diff).length) {
+    await audit(req, {
+      action: 'CONTRACT_UPDATED', entityType: 'CONTRACT', entityId: id, entityLabel: c.contractNo, tenantId: c.tenantId, details: diff,
+      summary: `Edited ${c.contractNo} (${c.tenant.name}): ${Object.keys(diff).join(', ')}`,
+    });
+  }
   res.json({ contract: contractView(c) });
 });
 
 adminContractsRouter.delete('/:contractId', async (req, res) => {
   const id = intParam(req.params.contractId, 'contract');
-  const c = await prisma.contract.findUnique({ where: { id } });
+  const c = await prisma.contract.findUnique({ where: { id }, include: { tenant: { select: { name: true } } } });
   if (!c) throw notFound('Contract not found.');
   await prisma.contract.delete({ where: { id } });
+  await audit(req, { action: 'CONTRACT_DELETED', entityType: 'CONTRACT', entityId: id, entityLabel: c.contractNo, tenantId: c.tenantId, summary: `Deleted ${c.type} ${c.contractNo} for ${c.tenant.name}` });
   res.json({ deleted: { id, contractNo: c.contractNo } });
 });

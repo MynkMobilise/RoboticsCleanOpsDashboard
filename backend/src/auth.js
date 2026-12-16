@@ -27,10 +27,16 @@ export async function startSession(req, res, user, remember = true) {
 export const clearSessionCookie = (res) => res.clearCookie(config.cookieName, { path: '/' });
 
 /** Ends the session in this request's cookie, if any. */
+/** Ends the current session. Returns its user ({ id, name, role, tenantId }) when it was still open, else null. */
 export async function endSession(req, res) {
   const token = req.cookies?.[config.cookieName];
-  if (token) await prisma.userSession.updateMany({ where: { tokenHash: sha256(token), revokedAt: null }, data: { revokedAt: new Date() } });
+  let user = null;
+  if (token) {
+    const s = await prisma.userSession.findFirst({ where: { tokenHash: sha256(token), revokedAt: null }, include: { user: { select: { id: true, name: true, role: true, tenantId: true } } } });
+    if (s) { await prisma.userSession.update({ where: { id: s.id }, data: { revokedAt: new Date() } }); user = s.user; }
+  }
   clearSessionCookie(res);
+  return user;
 }
 
 /** Signs a user out everywhere (password change, deactivation). */

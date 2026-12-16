@@ -182,6 +182,20 @@ Rules: `endDate` after `startDate`; `pmVisitsDone` ≤ `pmVisits`; robots must b
 
 `GET /api/admin/overview` also returns `contracts`: `{ active, expiredLast30Days, robotsWithoutContract, expiring: [contract…] }`.
 
+## Audit log
+
+Every change is recorded in `audit_logs` (who, what, when, from which IP; never passwords or tokens). Entries are never edited.
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/api/admin/audit?q=&tenant=<id>\|platform&entity=TENANT\|USER\|ROBOT\|SITE\|CONTRACT&action=&hideLogins=true&from=YYYY-MM-DD&to=YYYY-MM-DD&page=&pageSize=` | Super admins: everything |
+| GET | `/api/tenant/audit?…same filters except tenant` | Tenant admins: their own organisation only |
+
+Response: `{ entries: [{ id, createdAt, action, entityType, entityId, entityLabel, summary, details, ip, actor: { id, name, role }, tenant: { id, name } }], total, page, pageSize, actions: [{ action, count }] }`.
+`details` holds what changed, e.g. `{ "status": ["ACTIVE", "SUSPENDED"] }`. `actor.id` is null once that user is deleted; the name stays. `from`/`to` are India time days. Sign-ins and sign-outs are hidden unless `hideLogins=false` or `action=LOGIN`.
+
+Actions: LOGIN, LOGIN_FAILED, LOGOUT, INVITE_ACCEPTED, PASSWORD_RESET, TENANT_SIGNED_UP, TENANT_CREATED/UPDATED/SUSPENDED/REACTIVATED/DELETED, USER_ADDED/UPDATED/ROLE_CHANGED/PASSWORD_SET/ACTIVATED/DEACTIVATED/LINK_SENT/DELETED, ROBOT_ADDED, ROBOTS_ADDED, ROBOT_UPDATED, ROBOT_STATUS_CHANGED, ROBOTS_ASSIGNED/UNASSIGNED, ROBOT_DELETED, SITE_ADDED/UPDATED/DELETED, ROBOTS_MAPPED/UNMAPPED, CONTRACT_ADDED/UPDATED/DELETED, CONTRACT_REMINDER_SENT.
+
 ## Sites and robots (tenant)
 
 Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` can write (403 otherwise). `backend/src/routes/tenantSetup.js`, called from `frontend/src/tenant/tenantApi.js`.

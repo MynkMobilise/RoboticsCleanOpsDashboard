@@ -20,13 +20,15 @@ import { TenantDetail } from './views/admin/TenantDetail.jsx';
 import { RobotMaster } from './views/admin/RobotMaster.jsx';
 import { Overview as AdminOverview } from './views/admin/Overview.jsx';
 import { Contracts as AdminContracts } from './views/admin/Contracts.jsx';
+import { AuditLog } from './views/admin/AuditLog.jsx';
+import { ActivityLog } from './views/setup/ActivityLog.jsx';
 import { SitesRobots } from './views/setup/SitesRobots.jsx';
 
 const ROUTES = {
   overview: Overview, 'live-map': LiveMap, fleet: Fleet, sites: Sites,
   'rep-utilization': R.Utilization, 'rep-cleaning': R.Cleaning, 'rep-tasks': R.Tasks, 'rep-battery': R.Battery, 'rep-uptime': R.Uptime,
   'rep-faults': R.Faults, 'rep-coverage': R.Coverage, 'rep-robots': R.Robots, 'rep-schedule': R.Schedule,
-  components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots,
+  components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots, activity: ActivityLog,
 };
 
 /** The fleet dashboard. Only mounted once signed in, so fleet data is not loaded for visitors. */
@@ -72,6 +74,7 @@ export default function App() {
         <Route path="tenants/:tenantId" element={<TenantDetail />} />
         <Route path="robots" element={<RobotMaster />} />
         <Route path="contracts" element={<AdminContracts />} />
+        <Route path="audit" element={<AuditLog />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
