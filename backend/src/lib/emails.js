@@ -24,6 +24,17 @@ ${after.map((p) => `<p style="margin:0 0 10px;font-size:12.5px;color:#5B6B84;lin
 const hrs = (h) => (h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} hours`);
 
 export function inviteEmail({ name, tenantName, role, url, hours }) {
+  if (role === 'SUPER_ADMIN') {
+    return {
+      subject: 'You are now a super admin on Robot Fleet Command',
+      ...layout({
+        heading: `Welcome, ${name}`,
+        intro: ['You have been added as a <b>super admin</b> of the Robot Fleet Command console by Mobilise.', 'Super admins manage tenants, robots and maintenance contracts. Set your password to sign in.'],
+        button: 'Set my password', url,
+        after: [`This link works once and expires in ${hrs(hours)}. If it has expired, ask another super admin to send a new invite.`],
+      }),
+    };
+  }
   const subject = `You're invited to ${tenantName} on Robot Fleet Command`;
   return {
     subject,

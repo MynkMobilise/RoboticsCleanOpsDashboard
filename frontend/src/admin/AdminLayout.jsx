@@ -21,7 +21,7 @@ export function usePage(title, sub) {
 }
 
 const NAV = [
-  ['Platform', [['/admin/overview', 'Overview', 'gauge'], ['/admin/tenants', 'Tenants & users', 'users'], ['/admin/robots', 'Robot master', 'robot'], ['/admin/contracts', 'AMC / CMC contracts', 'calendar'], ['/admin/audit', 'Audit log', 'shield']]],
+  ['Platform', [['/admin/overview', 'Overview', 'gauge'], ['/admin/tenants', 'Tenants & users', 'users'], ['/admin/robots', 'Robot master', 'robot'], ['/admin/contracts', 'AMC / CMC contracts', 'calendar'], ['/admin/audit', 'Audit log', 'shield'], ['/admin/users', 'Super admins', 'users']]],
   ['Monitor', [['/overview', 'Fleet dashboard', 'grid']]],
 ];
 

@@ -50,6 +50,11 @@ const http = {
   createContract: (b) => req('POST', '/admin/contracts', b),
   updateContract: (id, b) => req('PATCH', `/admin/contracts/${id}`, b),
   deleteContract: (id) => req('DELETE', `/admin/contracts/${id}`),
+  listSuperAdmins: () => req('GET', '/admin/users'),
+  addSuperAdmin: (b) => req('POST', '/admin/users', b),
+  updateSuperAdmin: (id, b) => req('PATCH', `/admin/users/${id}`, b),
+  emailSuperAdminLink: (id) => req('POST', `/admin/users/${id}/email-link`, {}),
+  deleteSuperAdmin: (id) => req('DELETE', `/admin/users/${id}`),
   listAudit: (f = {}) => req('GET', `/admin/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
 };
 
@@ -478,6 +483,61 @@ mock.overview = async () => {
 };
 
 mock.listAudit = (f) => mockListAudit(f);
+
+// ---- mock super admins: mirrors backend/src/routes/adminUsers.js -----------
+const superFind = (d, id) => { const u = d.users.find((x) => x.id === Number(id) && x.role === 'SUPER_ADMIN'); if (!u) throw new ApiError(404, 'Super admin not found.'); return u; };
+const anotherActive = (d, id) => d.users.some((x) => x.role === 'SUPER_ADMIN' && x.status === 'ACTIVE' && x.id !== id);
+Object.assign(mock, {
+  async listSuperAdmins() {
+    await wait(200);
+    const d = load();
+    return { users: d.users.filter((u) => u.role === 'SUPER_ADMIN').map(pub).sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name)), meId: meId() };
+  },
+  async addSuperAdmin(b) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      emailFree(d, b.email);
+      if (b.sendInvite === false && !b.password) throw new ApiError(400, 'Set a temporary password or send an invite email.', { password: 'Required.' });
+      const u = { id: nextId('user'), tenantId: null, name: b.name.trim(), email: b.email, phone: clean(b.phone), role: 'SUPER_ADMIN', status: 'ACTIVE', hasPassword: !!b.password, lastLoginAt: null, createdAt: now, updatedAt: now };
+      d.users.push(u);
+      return { user: u, invite: b.sendInvite !== false ? mockAccessLink(d, u, 'Robot Fleet Command', now, nextId) : null };
+    });
+  },
+  async updateSuperAdmin(id, { password, ...b }) {
+    await wait(350);
+    return tx((d, { now }) => {
+      const u = superFind(d, id);
+      if (b.email) emailFree(d, b.email, u.id);
+      if (b.status === 'INACTIVE' && u.status === 'ACTIVE') {
+        if (u.id === meId()) throw new ApiError(409, 'You cannot deactivate your own account. Ask another super admin.');
+        if (!anotherActive(d, u.id)) throw new ApiError(409, 'This is the only active super admin. Add or activate another one first.');
+      }
+      for (const [k, v] of Object.entries(b)) if (v !== undefined) u[k] = clean(v);
+      if (password) u.hasPassword = true;
+      u.updatedAt = now;
+      return { user: u };
+    });
+  },
+  async emailSuperAdminLink(id) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      const u = superFind(d, id);
+      if (u.status !== 'ACTIVE') throw new ApiError(409, 'This super admin is deactivated. Activate them first.');
+      return { invite: mockAccessLink(d, u, 'Robot Fleet Command', now, nextId) };
+    });
+  },
+  async deleteSuperAdmin(id) {
+    await wait();
+    return tx((d) => {
+      const u = superFind(d, id);
+      if (u.id === meId()) throw new ApiError(409, 'You cannot remove your own account. Ask another super admin.');
+      if (u.status === 'ACTIVE' && !anotherActive(d, u.id)) throw new ApiError(409, 'This is the only active super admin. Add or activate another one first.');
+      d.users = d.users.filter((x) => x.id !== u.id);
+      d.tokens = d.tokens.filter((x) => x.userId !== u.id);
+      return { deleted: { id: u.id, name: u.name } };
+    });
+  },
+});
 const n = (k, one) => `${k} ${one}${k === 1 ? '' : 's'}`;
 const SER = (rs) => rs.map((r) => r.serialNo).join(', ');
 withAudit(mock, {
@@ -499,6 +559,10 @@ withAudit(mock, {
   deleteRobot: (_, r) => ({ action: 'ROBOT_DELETED', entityType: 'ROBOT', entityLabel: r.deleted.serialNo, summary: `Deleted robot ${r.deleted.serialNo}` }),
   createContract: (_, r) => ({ action: 'CONTRACT_ADDED', entityType: 'CONTRACT', entityId: r.contract.id, entityLabel: r.contract.contractNo, tenantId: r.contract.tenantId, summary: `Added ${r.contract.type} ${r.contract.contractNo} for ${r.contract.tenant?.name}` }),
   updateContract: (_, r) => ({ action: 'CONTRACT_UPDATED', entityType: 'CONTRACT', entityId: r.contract.id, entityLabel: r.contract.contractNo, tenantId: r.contract.tenantId, summary: `Edited ${r.contract.contractNo}` }),
+  addSuperAdmin: (_, r) => ({ action: 'SUPER_ADMIN_ADDED', entityType: 'USER', entityId: r.user.id, entityLabel: r.user.email, summary: `Added super admin ${r.user.name} <${r.user.email}>` }),
+  updateSuperAdmin: ([, b], r) => ({ action: b.status ? (b.status === 'ACTIVE' ? 'USER_ACTIVATED' : 'USER_DEACTIVATED') : b.password ? 'USER_PASSWORD_SET' : 'USER_UPDATED', entityType: 'USER', entityId: r.user.id, entityLabel: r.user.email,
+    summary: `Changed super admin ${r.user.name}: ${Object.keys(b).join(', ')}`, details: b.password ? { password: 'changed' } : null }),
+  deleteSuperAdmin: (_, r) => ({ action: 'SUPER_ADMIN_REMOVED', entityType: 'USER', entityId: r.deleted.id, summary: `Removed super admin ${r.deleted.name}` }),
   deleteContract: (_, r) => ({ action: 'CONTRACT_DELETED', entityType: 'CONTRACT', entityLabel: r.deleted.contractNo, summary: `Deleted ${r.deleted.contractNo}` }),
 });
 

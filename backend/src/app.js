@@ -11,6 +11,7 @@ import { tenantRouter } from './routes/tenantSetup.js';
 import { adminOverviewRouter } from './routes/adminOverview.js';
 import { adminContractsRouter } from './routes/adminContracts.js';
 import { adminAuditRouter, tenantAuditRouter } from './routes/audit.js';
+import { adminUsersRouter } from './routes/adminUsers.js';
 
 export function createApp() {
   const app = express();
@@ -38,6 +39,7 @@ export function createApp() {
   app.use('/api/admin/overview', adminOverviewRouter);
   app.use('/api/admin/contracts', adminContractsRouter);
   app.use('/api/admin/audit', adminAuditRouter);
+  app.use('/api/admin/users', adminUsersRouter);
   app.use('/api/tenant/audit', tenantAuditRouter);
   app.use('/api/tenant', tenantRouter);
   app.use('/api', () => { throw notFound('No such API route.'); });

@@ -196,6 +196,20 @@ Response: `{ entries: [{ id, createdAt, action, entityType, entityId, entityLabe
 
 Actions: LOGIN, LOGIN_FAILED, LOGOUT, INVITE_ACCEPTED, PASSWORD_RESET, TENANT_SIGNED_UP, TENANT_CREATED/UPDATED/SUSPENDED/REACTIVATED/DELETED, USER_ADDED/UPDATED/ROLE_CHANGED/PASSWORD_SET/ACTIVATED/DEACTIVATED/LINK_SENT/DELETED, ROBOT_ADDED, ROBOTS_ADDED, ROBOT_UPDATED, ROBOT_STATUS_CHANGED, ROBOTS_ASSIGNED/UNASSIGNED, ROBOT_DELETED, SITE_ADDED/UPDATED/DELETED, ROBOTS_MAPPED/UNMAPPED, CONTRACT_ADDED/UPDATED/DELETED, CONTRACT_REMINDER_SENT.
 
+## Super admin users
+
+Super admins (Mobilise staff) manage each other. `tenantId` is always null for them; they sign in at `/admin/login`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/admin/users` | `{ users: [{ id, name, email, phone, role, status, hasPassword, lastLoginAt }], meId }` |
+| POST | `/api/admin/users` | `{ name, email, phone?, sendInvite = true, password? }` → 201 `{ user, invite }`. Invite email is worded for super admins. |
+| PATCH | `/api/admin/users/:id` | `{ name?, email?, phone?, status?, password? }`. A new password or deactivation signs them out everywhere. |
+| POST | `/api/admin/users/:id/email-link` | Invite (no password yet) or reset link → `{ invite }` |
+| DELETE | `/api/admin/users/:id` | Records they created stay (created-by becomes empty); the audit log keeps their name. |
+
+Rules (409): you cannot deactivate or remove yourself; at least one active super admin must remain. Tenant users are not reachable here (404). Every change is audit-logged (SUPER_ADMIN_ADDED, SUPER_ADMIN_REMOVED, USER_DEACTIVATED, …).
+
 ## Sites and robots (tenant)
 
 Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` can write (403 otherwise). `backend/src/routes/tenantSetup.js`, called from `frontend/src/tenant/tenantApi.js`.

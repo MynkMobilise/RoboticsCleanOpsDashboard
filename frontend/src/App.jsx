@@ -21,6 +21,7 @@ import { RobotMaster } from './views/admin/RobotMaster.jsx';
 import { Overview as AdminOverview } from './views/admin/Overview.jsx';
 import { Contracts as AdminContracts } from './views/admin/Contracts.jsx';
 import { AuditLog } from './views/admin/AuditLog.jsx';
+import { SuperAdmins } from './views/admin/SuperAdmins.jsx';
 import { ActivityLog } from './views/setup/ActivityLog.jsx';
 import { SitesRobots } from './views/setup/SitesRobots.jsx';
 
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="robots" element={<RobotMaster />} />
         <Route path="contracts" element={<AdminContracts />} />
         <Route path="audit" element={<AuditLog />} />
+        <Route path="users" element={<SuperAdmins />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />

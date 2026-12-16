@@ -186,3 +186,13 @@ export const auditListQuery = z.object({
   to: z.preprocess(blank, day.optional()),
   ...paging,
 });
+
+// ---- super admin users ---------------------------------------------------
+export const superAdminCreateBody = personBody.extend({ sendInvite: z.boolean().default(true) }).refine(needsAccess, ACCESS_MSG);
+export const superAdminUpdateBody = z.object({
+  name: name(120).optional(),
+  email: email.optional(),
+  phone: phoneNullable,
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  password: password.optional(),
+});
