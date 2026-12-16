@@ -26,7 +26,7 @@ All primary keys are auto-increment integers and all foreign keys are integers. 
 ```bash
 cd backend
 npm install
-cp .env.example .env          # set DATABASE_URL, JWT_SECRET and the SUPERADMIN_* values
+cp .env.example .env          # set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, JWT_SECRET and the SUPERADMIN_* values
 npm run db:migrate            # creates the tables (prisma migrate dev); use db:deploy on servers
 npm run db:seed               # creates the first super admin from SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD
 npm run dev                   # http://localhost:4000
@@ -34,6 +34,12 @@ npm run dev                   # http://localhost:4000
 
 Then start the frontend with `VITE_API_MODE=http VITE_FLEET_MODE=mock npm run dev` (fleet data stays on sample data until the Keenon endpoints exist) (it proxies `/api` to port 4000) and sign in at
 `http://localhost:5173/admin/login`.
+
+## Database settings
+
+The connection is set with separate keys in `.env` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`); there is no `DATABASE_URL`.
+`src/db.js` builds the connection from them at startup, and the `db:*` npm scripts run Prisma through `scripts/prisma.js`, which does the same.
+Run Prisma commands through `npm run prisma -- <command>` (for example `npm run prisma -- migrate status`) rather than `npx prisma`.
 
 ## Email
 
@@ -45,5 +51,5 @@ The server checks the SMTP login at startup and logs the result. Every email is 
 
 ## Tests
 
-`ALLOW_TEST_DB_WIPE=1 npm test` runs the API tests in `test/` against the database in `DATABASE_URL`.
+`ALLOW_TEST_DB_WIPE=1 npm test` runs the API tests in `test/` against the database in `DB_NAME`.
 **They wipe the `users` and `tenants` tables**, so use a throwaway database (without the flag they refuse to run).

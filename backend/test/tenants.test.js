@@ -1,5 +1,5 @@
 // API tests against a real MySQL database. They WIPE the users and tenants tables,
-// so point DATABASE_URL at a throwaway database and run: ALLOW_TEST_DB_WIPE=1 npm test
+// so point DB_NAME at a throwaway database and run: ALLOW_TEST_DB_WIPE=1 npm test
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -21,7 +21,7 @@ async function call(method, path, body, { useCookie = true } = {}) {
 }
 
 before(async () => {
-  if (process.env.ALLOW_TEST_DB_WIPE !== '1') throw new Error('Refusing to wipe tables: set ALLOW_TEST_DB_WIPE=1 and use a throwaway DATABASE_URL.');
+  if (process.env.ALLOW_TEST_DB_WIPE !== '1') throw new Error('Refusing to wipe tables: set ALLOW_TEST_DB_WIPE=1 and use a throwaway DB_NAME.');
   await prisma.robotAssignment.deleteMany(); await prisma.robot.deleteMany(); await prisma.site.deleteMany();
   await prisma.tenant.updateMany({ data: { createdById: null } });
   await prisma.user.deleteMany();

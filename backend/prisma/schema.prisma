@@ -7,6 +7,7 @@ generator client {
 
 datasource db {
   provider = "mysql"
+  // Not kept in .env: scripts/prisma.js and src/db.js build it from DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME.
   url      = env("DATABASE_URL")
 }
 

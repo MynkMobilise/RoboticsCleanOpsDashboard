@@ -7,11 +7,12 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/index.js",
     "start": "node --env-file-if-exists=.env src/index.js",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
+    "db:migrate": "node --env-file-if-exists=.env scripts/prisma.js migrate dev",
+    "db:deploy": "node --env-file-if-exists=.env scripts/prisma.js migrate deploy",
     "db:seed": "node --env-file-if-exists=.env prisma/seed.js",
-    "db:studio": "prisma studio",
-    "test": "NODE_ENV=test node --env-file-if-exists=.env --test --test-concurrency=1 test/*.test.js"
+    "db:studio": "node --env-file-if-exists=.env scripts/prisma.js studio",
+    "test": "NODE_ENV=test node --env-file-if-exists=.env --test --test-concurrency=1 test/*.test.js",
+    "prisma": "node --env-file-if-exists=.env scripts/prisma.js"
   },
   "engines": {
     "node": ">=20.6"
