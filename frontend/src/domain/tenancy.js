@@ -14,3 +14,18 @@ export const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-
 
 export const ROBOT_STATUS = { ACTIVE: 'Active', MAINTENANCE: 'Maintenance', RETIRED: 'Retired' };
 export const ROBOT_ACTION = { ASSIGNED_TENANT: 'Given to', UNASSIGNED_TENANT: 'Taken back from', MAPPED_SITE: 'Mapped to site', UNMAPPED_SITE: 'Removed from site' };
+
+export const CONTRACT_TYPE = { AMC: 'AMC · Annual Maintenance', CMC: 'CMC · Comprehensive Maintenance' };
+export const CONTRACT_STATE = { ACTIVE: 'Active', EXPIRING: 'Expiring soon', EXPIRED: 'Expired', UPCOMING: 'Not started' };
+export const EXPIRING_DAYS = 60;
+const DAY = 864e5;
+const today = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+/** Same rule as backend/src/lib/contracts.js: state and whole days left from the dates. */
+export function contractState(c) {
+  const t = today(), end = new Date(`${c.endDate}T00:00:00Z`), start = new Date(`${c.startDate}T00:00:00Z`);
+  const daysLeft = Math.round((end - t) / DAY);
+  if (start > t) return { state: 'UPCOMING', daysLeft };
+  if (end < t) return { state: 'EXPIRED', daysLeft };
+  return { state: daysLeft <= EXPIRING_DAYS ? 'EXPIRING' : 'ACTIVE', daysLeft };
+}
+export const isoDay = (offsetDays = 0, from = new Date()) => new Date(from.getTime() + offsetDays * DAY).toISOString().slice(0, 10);

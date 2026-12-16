@@ -6,6 +6,7 @@
 import { ApiError, load, mockAccessLink, tx, wait } from '../mock/db.js';
 
 import { notifyUnauthorized } from '../api/session.js';
+import { contractState } from '../domain/tenancy.js';
 
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -43,6 +44,11 @@ const http = {
   updateRobot: (id, b) => req('PATCH', `/admin/robots/${id}`, b),
   assignRobots: (robotIds, tenantId) => req('POST', '/admin/robots/assign', { robotIds, tenantId }),
   overview: () => req('GET', '/admin/overview'),
+  listContracts: ({ q = '', tenant = '', type = '', state = '', page = 1, pageSize = 25 } = {}) => req('GET', `/admin/contracts?${new URLSearchParams({ q, tenant, type, state, page, pageSize })}`),
+  getContract: (id) => req('GET', `/admin/contracts/${id}`),
+  createContract: (b) => req('POST', '/admin/contracts', b),
+  updateContract: (id, b) => req('PATCH', `/admin/contracts/${id}`, b),
+  deleteContract: (id) => req('DELETE', `/admin/contracts/${id}`),
 };
 
 // ---- mock: mirrors backend/src/routes/adminTenants.js ----------------------
@@ -297,6 +303,8 @@ Object.assign(mock, {
       if ((confirmCode || '').trim().toLowerCase() !== t.code) throw new ApiError(400, `Type the workspace ID "${t.code}" to confirm.`, { confirmCode: 'Does not match.' });
       const n = d.robots.filter((r) => r.tenantId === t.id).length;
       if (n) throw new ApiError(409, `${t.name} still has ${n} robot${n > 1 ? 's' : ''}. Take ${n > 1 ? 'them' : 'it'} back to stock first.`);
+      const k = (d.contracts || []).filter((c) => c.tenantId === t.id).length;
+      if (k) throw new ApiError(409, `${t.name} has ${k} AMC/CMC contract${k > 1 ? 's' : ''} on record. Delete ${k > 1 ? 'them' : 'it'} first.`);
       const gone = new Set(d.users.filter((u) => u.tenantId === t.id).map((u) => u.id));
       d.users = d.users.filter((u) => !gone.has(u.id));
       d.tokens = d.tokens.filter((x) => !gone.has(x.userId));
@@ -369,6 +377,102 @@ mock.overview = async () => {
     newestTenants: [...d.tenants].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id).slice(0, 5)
       .map(({ id, name, code, status, createdAt }) => ({ id, name, code, status, createdAt })),
   };
+};
+
+// ---- mock contracts: mirrors backend/src/routes/adminContracts.js ----------
+function contractViewM(d, c, withRobots = true) {
+  const t = d.tenants.find((x) => x.id === c.tenantId);
+  const u = d.users.find((x) => x.id === c.createdById);
+  const { robotIds, createdById, ...rest } = c; // eslint-disable-line no-unused-vars
+  return {
+    ...rest, ...contractState(c), tenant: t ? { id: t.id, name: t.name, code: t.code } : null, robotCount: robotIds.length,
+    robots: withRobots ? robotIds.map((id) => d.robots.find((r) => r.id === id)).filter(Boolean)
+      .map((r) => ({ id: r.id, serialNo: r.serialNo, name: r.name, tenantId: r.tenantId, status: r.status, site: robotView(d, r).site, withTenant: r.tenantId === c.tenantId })) : undefined,
+    createdBy: u ? { id: u.id, name: u.name } : null,
+  };
+}
+const CNO_RE = /^[A-Z0-9._/-]{3,64}$/;
+function checkContract(d, b, cur) {
+  const next = { ...cur, ...b };
+  const no = String(next.contractNo || '').trim().toUpperCase();
+  if (!CNO_RE.test(no)) throw new ApiError(400, 'Enter a valid contract number.', { contractNo: 'Use letters, digits, dots, dashes or slashes.' });
+  if (d.contracts.some((c) => c.contractNo === no && c.id !== cur?.id)) throw new ApiError(409, 'A contract with this number already exists.', { contractNo: 'A contract with this number already exists.' });
+  if (!next.startDate || !next.endDate) throw new ApiError(400, 'Enter the start and end dates.', { [next.startDate ? 'endDate' : 'startDate']: 'Required.' });
+  if (next.endDate <= next.startDate) throw new ApiError(400, 'The end date must be after the start date.', { endDate: 'The end date must be after the start date.' });
+  const visits = Number(next.pmVisits ?? 4), done = Number(next.pmVisitsDone ?? 0);
+  if (done > visits) throw new ApiError(400, 'Visits done cannot be more than the visits in the contract.', { pmVisitsDone: 'Cannot be more than the visits in the contract.' });
+  const ids = [...new Set(next.robotIds || [])];
+  const other = ids.map((id) => d.robots.find((r) => r.id === id)).filter((r) => !r || r.tenantId !== next.tenantId);
+  if (other.length) throw new ApiError(400, `Not with this tenant: ${other.map((r) => r?.serialNo || '?').join(', ')}`, { robotIds: 'Pick robots that belong to this tenant.' });
+  const clash = d.contracts.filter((c) => c.id !== cur?.id && c.startDate <= next.endDate && c.endDate >= next.startDate)
+    .flatMap((c) => c.robotIds.filter((id) => ids.includes(id)).map((id) => `${d.robots.find((r) => r.id === id)?.serialNo} (${c.contractNo})`));
+  if (clash.length) throw new ApiError(409, `Already under another contract for these dates: ${clash.join(', ')}`, { robotIds: 'Some robots already have a contract for these dates.' });
+  const num = (v) => (v === '' || v == null ? null : Number(v));
+  return { ...next, contractNo: no, pmVisits: visits, pmVisitsDone: done, value: num(next.value), provider: clean(next.provider), scope: clean(next.scope), notes: clean(next.notes), robotIds: ids };
+}
+Object.assign(mock, {
+  async listContracts({ q = '', tenant = '', type = '', state = '', page = 1, pageSize = 25 } = {}) {
+    await wait(250);
+    const d = load();
+    const s = q.trim().toLowerCase();
+    const base = d.contracts.map((c) => contractViewM(d, c, false))
+      .filter((c) => !tenant || c.tenantId === Number(tenant)).filter((c) => !type || c.type === type)
+      .filter((c) => !s || [c.contractNo, c.provider, c.tenant?.name].some((v) => (v || '').toLowerCase().includes(s)));
+    const rows = base.filter((c) => !state || c.state === state).sort((a, b) => a.endDate.localeCompare(b.endDate) || a.id - b.id);
+    const n = (k) => base.filter((c) => c.state === k).length;
+    return { contracts: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: rows.length,
+      summary: { active: n('ACTIVE'), expiring: n('EXPIRING'), expired: n('EXPIRED'), upcoming: n('UPCOMING'), total: base.length } };
+  },
+  async getContract(id) {
+    await wait(200);
+    const d = load();
+    const c = d.contracts.find((x) => x.id === Number(id));
+    if (!c) throw new ApiError(404, 'Contract not found.');
+    return { contract: contractViewM(d, c) };
+  },
+  async createContract(b) {
+    await wait();
+    return tx((d, { now, nextId }) => {
+      if (!d.tenants.some((t) => t.id === Number(b.tenantId))) throw new ApiError(400, 'Pick a tenant.', { tenantId: 'Pick a tenant.' });
+      const c = { ...checkContract(d, { ...b, tenantId: Number(b.tenantId) }, null), id: nextId('contract'), createdById: meId(), createdAt: now, updatedAt: now };
+      d.contracts.push(c);
+      return { contract: contractViewM(d, c) };
+    });
+  },
+  async updateContract(id, b) {
+    await wait();
+    return tx((d, { now }) => {
+      const i = d.contracts.findIndex((x) => x.id === Number(id));
+      if (i < 0) throw new ApiError(404, 'Contract not found.');
+      const { tenantId, ...rest } = b; // eslint-disable-line no-unused-vars
+      d.contracts[i] = { ...checkContract(d, rest, d.contracts[i]), updatedAt: now };
+      return { contract: contractViewM(d, d.contracts[i]) };
+    });
+  },
+  async deleteContract(id) {
+    await wait();
+    return tx((d) => {
+      const c = d.contracts.find((x) => x.id === Number(id));
+      if (!c) throw new ApiError(404, 'Contract not found.');
+      d.contracts = d.contracts.filter((x) => x !== c);
+      return { deleted: { id: c.id, contractNo: c.contractNo } };
+    });
+  },
+});
+const mockOverview = mock.overview;
+mock.overview = async () => {
+  const o = await mockOverview();
+  const d = load();
+  const views = d.contracts.map((c) => contractViewM(d, c, false));
+  const inForce = d.contracts.filter((c) => { const s = contractState(c).state; return s === 'ACTIVE' || s === 'EXPIRING'; });
+  const covered = new Set(inForce.flatMap((c) => c.robotIds));
+  o.contracts = {
+    active: inForce.length,
+    expiredLast30Days: views.filter((c) => c.state === 'EXPIRED' && c.daysLeft >= -30).length,
+    robotsWithoutContract: d.robots.filter((r) => r.tenantId && r.status !== 'RETIRED' && !covered.has(r.id)).length,
+    expiring: views.filter((c) => c.state === 'EXPIRING').sort((a, b) => a.endDate.localeCompare(b.endDate)),
+  };
+  return o;
 };
 
 export const adminApi = MODE === 'http' ? http : mock;

@@ -142,3 +142,33 @@ export const siteBody = z.object({
 export const siteUpdateBody = siteBody.partial();
 
 export const robotMapBody = z.object({ robotIds: z.array(id).min(1).max(500), siteId: id.nullable() });
+
+// ---- AMC/CMC contracts ------------------------------------------------------
+export const CONTRACT_STATES = ['ACTIVE', 'EXPIRING', 'EXPIRED', 'UPCOMING'];
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.');
+const contractFields = {
+  type: z.enum(['AMC', 'CMC']),
+  contractNo: z.string().trim().toUpperCase().min(3, 'Enter the contract number.').max(64).regex(/^[A-Z0-9._/-]+$/, 'Use letters, digits, dots, dashes or slashes.'),
+  provider: z.preprocess(nul, str(150).nullable().optional()),
+  startDate: day,
+  endDate: day,
+  pmVisits: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().min(0).max(52).optional()),
+  pmVisitsDone: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().min(0).max(52).optional()),
+  value: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).max(9999999999).nullable().optional()),
+  scope: z.preprocess(nul, str(1000).nullable().optional()),
+  notes: z.preprocess(nul, str(500).nullable().optional()),
+  robotIds: z.array(id).max(500).optional(),
+};
+const datesInOrder = (b) => !b.startDate || !b.endDate || b.endDate > b.startDate;
+const ORDER_MSG = { message: 'The end date must be after the start date.', path: ['endDate'] };
+const visitsInRange = (b) => b.pmVisits == null || b.pmVisitsDone == null || b.pmVisitsDone <= b.pmVisits;
+const VISITS_MSG = { message: 'Cannot be more than the visits in the contract.', path: ['pmVisitsDone'] };
+export const contractCreateBody = z.object({ tenantId: id, ...contractFields }).refine(datesInOrder, ORDER_MSG).refine(visitsInRange, VISITS_MSG);
+export const contractUpdateBody = z.object(contractFields).partial().refine(datesInOrder, ORDER_MSG).refine(visitsInRange, VISITS_MSG);
+export const contractListQuery = z.object({
+  q: z.preprocess(blank, str(100).optional()),
+  tenant: z.preprocess(blank, id.optional()),
+  type: z.preprocess(blank, z.enum(['AMC', 'CMC']).optional()),
+  state: z.preprocess(blank, z.enum(CONTRACT_STATES).optional()),
+  ...paging,
+});

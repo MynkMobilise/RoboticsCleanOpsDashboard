@@ -37,6 +37,16 @@ function seedRobots(t) {
   };
 }
 
+/** Two sample contracts for the demo tenant, dated around today: an AMC ending in 40 days and a CMC well in force. */
+function seedContracts() {
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const t = now();
+  const c = (id, type, no, start, end, done, robotIds, value) => ({ id, tenantId: 1, type, contractNo: no, provider: 'Authorised Keenon service partner',
+    startDate: day(start), endDate: day(end), pmVisits: 4, pmVisitsDone: done, value, notes: null, robotIds, createdById: 1, createdAt: t, updatedAt: t,
+    scope: type === 'AMC' ? 'Preventive maintenance visits and labour. Spare parts are billed separately.' : 'Preventive maintenance, breakdown labour and spare parts. Consumables are excluded.' });
+  return [c(1, 'AMC', 'AMC-DEMO-26-101', -325, 40, 3, [1, 2, 3], 180000), c(2, 'CMC', 'CMC-DEMO-26-102', -90, 275, 1, [4], 95000)];
+}
+
 export function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -44,6 +54,7 @@ export function load() {
       d.tokens ??= []; d.emails ??= []; d.seq.email ??= 0;
       if (!d.robots) { Object.assign(d, seedRobots(d.tenants[0]?.createdAt || now())); Object.assign(d.seq, { site: 2, robot: 8, event: 0 }); }
       for (const u of d.users) u.hasPassword ??= true;
+      if (!d.contracts) { d.contracts = seedContracts(); d.seq.contract = d.contracts.length; }
       return d;
     }
   } catch { /* fall through to seed */ }

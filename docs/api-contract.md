@@ -164,6 +164,24 @@ Super admin session required. `backend/src/routes/adminRobots.js`, called from `
 - `warrantyExpiring`: warranty ends within 60 days (or has ended), retired robots left out, up to 20.
 - `recentActivity`: the last 12 robot assignment events. Online/offline counts come with the Keenon API.
 
+## AMC/CMC contracts (super admin)
+
+A contract belongs to one tenant and covers some of that tenant's robots. `state` comes from the dates:
+`UPCOMING` (not started), `ACTIVE`, `EXPIRING` (ends within 60 days), `EXPIRED`. `daysLeft` is negative once it has ended.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/admin/contracts?q=&tenant=&type=AMC\|CMC&state=&page=&pageSize=` | Soonest end date first. `summary` {active, expiring, expired, upcoming, total} ignores the `state` filter. |
+| POST | `/api/admin/contracts` | `{ tenantId, type, contractNo, provider?, startDate, endDate, pmVisits?, pmVisitsDone?, value?, scope?, notes?, robotIds? }` → 201 `{ contract }` |
+| GET | `/api/admin/contracts/:id` | `{ contract }` with `robots` [{ id, serialNo, site, withTenant }] (`withTenant` false if the robot has since left the tenant) |
+| PATCH | `/api/admin/contracts/:id` | Any field except `tenantId`; `robotIds` replaces the covered robots. Changing `endDate` re-arms reminders. |
+| DELETE | `/api/admin/contracts/:id` | For contracts entered by mistake. |
+| GET | `/api/tenant/contracts` | The signed-in tenant's own contracts, read-only, without `value` and `notes`. |
+
+Rules: `endDate` after `startDate`; `pmVisitsDone` ≤ `pmVisits`; robots must belong to the tenant (400); a robot cannot be on two contracts with overlapping dates (409, message names the robot and contract); `contractNo` unique (409). A tenant with contracts cannot be deleted (409).
+
+`GET /api/admin/overview` also returns `contracts`: `{ active, expiredLast30Days, robotsWithoutContract, expiring: [contract…] }`.
+
 ## Sites and robots (tenant)
 
 Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` can write (403 otherwise). `backend/src/routes/tenantSetup.js`, called from `frontend/src/tenant/tenantApi.js`.

@@ -34,7 +34,11 @@ export function Overview() {
     ['Not on a site', o.robots.unmapped, 'Given to a tenant, no site yet', o.robots.unmapped ? '#F5A524' : '#1FA971', 'pin', '/admin/robots'],
   ];
 
+  const k = o.contracts || { expiring: [], robotsWithoutContract: 0, expiredLast30Days: 0, active: 0 };
   const attention = [
+    k.expiring.length && { icon: 'clock', text: `${plural(k.expiring.length, 'AMC/CMC contract')} ending within 60 days`, hint: k.expiring.slice(0, 3).map((c) => `${c.contractNo} · ${c.tenant?.name} · ${c.daysLeft === 0 ? 'today' : `${c.daysLeft} days`}`).join(', '), to: '/admin/contracts' },
+    k.expiredLast30Days && { icon: 'alert', text: `${plural(k.expiredLast30Days, 'contract')} ended in the last 30 days`, hint: 'Renew them, or leave them on record if the customer did not renew.', to: '/admin/contracts' },
+    k.robotsWithoutContract && { icon: 'calendar', text: `${plural(k.robotsWithoutContract, 'robot')} with tenants not under any AMC/CMC`, hint: 'Add or edit a contract to cover them.', to: '/admin/contracts' },
     o.robots.unmapped && { icon: 'pin', text: `${plural(o.robots.unmapped, 'robot')} given to tenants but not mapped to a site`, hint: 'The tenant admin maps them under Setup → Sites & robots.', to: '/admin/robots' },
     o.users.pendingInvites && { icon: 'users', text: `${plural(o.users.pendingInvites, 'user')} still to accept their invite`, hint: 'Open the tenant to resend the email or set a password.', to: '/admin/tenants' },
     o.warrantyExpiring.length && { icon: 'shield', text: `${plural(o.warrantyExpiring.length, 'robot')} with warranty ending within 60 days`, hint: o.warrantyExpiring.slice(0, 3).map((w) => `${w.serialNo} (${fmtDate(w.warrantyUntil)})`).join(', '), to: '/admin/robots' },

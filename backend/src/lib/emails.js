@@ -73,3 +73,25 @@ export function passwordChangedEmail({ name }) {
     }),
   };
 }
+
+const longDate = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const whenLeft = (n) => (n < 0 ? `ended on` : n === 0 ? 'ends today,' : `ends in ${n} day${n === 1 ? '' : 's'}, on`);
+
+/** Reminder before (or on) an AMC/CMC contract's end date. forTenant: worded for the customer's admin. */
+export function contractExpiryEmail({ name, contractNo, type, tenantName, endDate, daysLeft, robotCount, url, forTenant }) {
+  const kind = type === 'AMC' ? 'Annual Maintenance Contract (AMC)' : 'Comprehensive Maintenance Contract (CMC)';
+  const subject = daysLeft <= 0 ? `${type} ${contractNo} for ${tenantName} has ended` : `${type} ${contractNo} for ${tenantName} ends in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`;
+  return {
+    subject,
+    ...layout({
+      heading: daysLeft <= 0 ? 'Maintenance contract ended' : 'Maintenance contract ending soon',
+      intro: [
+        `Hi ${esc(name)}, the ${kind} <b>${esc(contractNo)}</b> for <b>${esc(tenantName)}</b> ${whenLeft(daysLeft)} <b>${longDate(endDate)}</b>.`,
+        `It covers ${robotCount} robot${robotCount === 1 ? '' : 's'}.`,
+        forTenant ? 'To keep your robots covered for maintenance visits, contact Mobilise to renew it.' : 'Renew it with the customer so their robots stay covered.',
+      ],
+      button: forTenant ? 'Sign in' : 'Open the contract', url,
+      after: ['You get this reminder 60, 30 and 7 days before the end date, and on the day it ends.'],
+    }),
+  };
+}

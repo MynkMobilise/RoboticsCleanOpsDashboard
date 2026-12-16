@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { requireRole, requireUser } from '../auth.js';
+import { contractView, stateWhere, today } from '../lib/contracts.js';
 
 export const adminOverviewRouter = Router();
 adminOverviewRouter.use(requireUser, requireRole('SUPER_ADMIN'));
@@ -41,6 +42,15 @@ adminOverviewRouter.get('/', async (req, res) => {
   const tenants = names.map((t) => ({ ...t, robots: by(perTenant, t.id), mapped: by(mappedPerTenant, t.id), sites: by(sitesPerTenant, t.id), users: by(usersPerTenant, t.id) }))
     .sort((a, b) => b.robots - a.robots || a.name.localeCompare(b.name));
 
+  const t0 = today();
+  const covered = { contracts: { some: { contract: { startDate: { lte: t0 }, endDate: { gte: t0 } } } } };
+  const [expiring, expiredRecent, activeContracts, uncovered] = await Promise.all([
+    prisma.contract.findMany({ where: stateWhere('EXPIRING'), include: { tenant: { select: { id: true, name: true, code: true } }, _count: { select: { robots: true } } }, orderBy: { endDate: 'asc' }, take: 20 }),
+    prisma.contract.count({ where: { endDate: { lt: t0, gte: new Date(t0.getTime() - 30 * 864e5) } } }),
+    prisma.contract.count({ where: { startDate: { lte: t0 }, endDate: { gte: t0 } } }),
+    prisma.robot.count({ where: { tenantId: { not: null }, status: { not: 'RETIRED' }, NOT: covered } }),
+  ]);
+
   const robotsTotal = robotsByStatus.reduce((n, r) => n + r._count._all, 0);
   const retired = count(robotsByStatus, 'status', 'RETIRED');
   res.json({
@@ -55,5 +65,9 @@ adminOverviewRouter.get('/', async (req, res) => {
     warrantyExpiring: warranty.map((w) => ({ ...w, warrantyUntil: w.warrantyUntil.toISOString().slice(0, 10) })),
     recentActivity: activity.map((a) => ({ id: a.id, action: a.action, createdAt: a.createdAt, robot: a.robot, tenant: a.tenant, site: a.site, byUser: a.byUser })),
     newestTenants: newest,
+    contracts: {
+      active: activeContracts, expiredLast30Days: expiredRecent, robotsWithoutContract: uncovered,
+      expiring: expiring.map((c) => { const { robots, createdBy, ...v } = contractView(c); return v; }), // eslint-disable-line no-unused-vars
+    },
   });
 });

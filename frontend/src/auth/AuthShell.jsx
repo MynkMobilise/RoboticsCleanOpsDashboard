@@ -20,6 +20,8 @@ const I = {
   plug: 'M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
   pin: 'M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  building: 'M4 21V5l8-2v18M12 9l8 2v10M3 21h18M7 8h2M7 12h2M7 16h2M15 14h2M15 17h2',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
 };
 export const AIcon = ({ n }) => <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d={I[n]} /></svg>;
 

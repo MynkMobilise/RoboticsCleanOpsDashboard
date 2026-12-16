@@ -50,6 +50,7 @@ model Tenant {
   sites       Site[]
   robots      Robot[]
   robotEvents RobotAssignment[]
+  contracts   Contract[]
 
   @@index([status])
   @@map("tenants")
@@ -78,6 +79,7 @@ model User {
   robotsCreated  Robot[]           @relation("RobotCreatedBy")
   robotEvents    RobotAssignment[]
   sessions       UserSession[]
+  contractsCreated Contract[]    @relation("ContractCreatedBy")
 
   @@index([tenantId, role])
   @@map("users")
@@ -189,7 +191,8 @@ model Robot {
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
-  events RobotAssignment[]
+  events    RobotAssignment[]
+  contracts ContractRobot[]
 
   @@index([tenantId])
   @@index([siteId])
@@ -237,4 +240,54 @@ model UserSession {
 
   @@index([userId])
   @@map("user_sessions")
+}
+
+enum ContractType {
+  AMC
+  CMC
+}
+
+/// AMC (annual maintenance) or CMC (comprehensive maintenance) contract between Mobilise and a tenant,
+/// covering some of the tenant's robots. Status (active, expiring, expired) is worked out from the dates.
+model Contract {
+  id              Int          @id @default(autoincrement())
+  tenantId        Int          @map("tenant_id")
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  type            ContractType
+  contractNo      String       @unique @map("contract_no") @db.VarChar(64)
+  provider        String?      @db.VarChar(150)
+  startDate       DateTime     @map("start_date") @db.Date
+  endDate         DateTime     @map("end_date") @db.Date
+  /// Preventive maintenance visits promised per contract term, and how many are done.
+  pmVisits        Int          @default(4) @map("pm_visits")
+  pmVisitsDone    Int          @default(0) @map("pm_visits_done")
+  value           Decimal?     @db.Decimal(12, 2)
+  scope           String?      @db.VarChar(1000)
+  notes           String?      @db.VarChar(500)
+  /// Smallest reminder (in days before expiry: 60, 30, 7, 0) already emailed, so each goes out once.
+  alertedAt       Int?         @map("alerted_at_days")
+  createdById     Int?         @map("created_by_id")
+  createdBy       User?        @relation("ContractCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  robots ContractRobot[]
+
+  @@index([tenantId])
+  @@index([endDate])
+  @@map("contracts")
+}
+
+/// Robots covered by a contract.
+model ContractRobot {
+  id         Int      @id @default(autoincrement())
+  contractId Int      @map("contract_id")
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  robotId    Int      @map("robot_id")
+  robot      Robot    @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([contractId, robotId])
+  @@index([robotId])
+  @@map("contract_robots")
 }

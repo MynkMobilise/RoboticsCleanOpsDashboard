@@ -111,3 +111,13 @@ select.ainline:hover{border-color:var(--cyan)}
 .ovfeed li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink)}
 .ovfeed li:last-child{border-bottom:0}.ovfeed small{margin-left:auto;color:var(--muted);font-size:11.5px}
 .ovfeed a{color:var(--navy);text-decoration:none}.ovfeed a:hover{text-decoration:underline}
+/* contracts */
+.abadge.ct-active{background:#EAF8F1;border-color:#BCE6D3;color:#14603F}.abadge.ct-expiring{background:#FFF4E0;border-color:#F3D29A;color:#8A5200}
+.abadge.ct-expired{background:#FDF0EF;border-color:#F3C2C0;color:#8E2420}.abadge.ct-upcoming{background:#EEF3FF;border-color:#C9D7FA;color:#2F4F9A}
+.atype{display:inline-block;font:700 11px var(--disp);letter-spacing:.08em;padding:3px 8px;border-radius:6px}
+.atype.t-amc{background:var(--navy);color:#fff}.atype.t-cmc{background:#00A8CC;color:#fff}
+.kpi.on{border-color:var(--k);box-shadow:0 0 0 3px color-mix(in srgb,var(--k) 22%,transparent)}
+.acenter{text-align:center;padding:14px 0}
+.ahead2{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}.ahead2 h4{margin:0;font:700 12px var(--disp);letter-spacing:.1em;text-transform:uppercase;color:var(--navy)}
+.af-box textarea{flex:1;min-width:0;background:none;border:0;outline:0;padding:10px 0;font:500 14px var(--body);color:var(--ink);resize:vertical}
+.apick label.gone{border-style:dashed}

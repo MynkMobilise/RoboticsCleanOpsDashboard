@@ -29,6 +29,7 @@ const UNIQUE = [
   ['email', 'email', 'A user with this email already exists.'],
   ['serial', 'serialNo', 'A robot with this serial number is already in the robot master.'],
   ['keenon', 'keenonDeviceId', 'Another robot already has this Keenon device ID.'],
+  ['contract_no', 'contractNo', 'A contract with this number already exists.'],
   ['code', 'code', 'This workspace ID is already taken.'],
 ];
 

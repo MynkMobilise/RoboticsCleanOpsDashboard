@@ -251,10 +251,11 @@ function AddManyRobots({ tenants, defaultTenant, onClose, onSaved }) {
   );
 }
 
-export const DateField = ({ id, label, value, onChange }) => (
-  <div className="af">
+export const DateField = ({ id, label, value, onChange, error }) => (
+  <div className={'af' + (error ? ' bad' : '')}>
     <div className="af-top"><label htmlFor={id}>{label}</label></div>
-    <div className="af-box"><input id={id} type="date" value={value || ''} onChange={onChange} /></div>
+    <div className="af-box"><input id={id} type="date" value={value || ''} onChange={onChange} aria-invalid={!!error} /></div>
+    {error && <p className="af-msg">{error}</p>}
   </div>
 );
 

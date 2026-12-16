@@ -223,6 +223,8 @@ adminTenantsRouter.delete('/:tenantId', async (req, res) => {
   if (confirmCode !== t.code) throw badRequest(`Type the workspace ID "${t.code}" to confirm.`, { fields: { confirmCode: 'Does not match.' } });
   const robots = await prisma.robot.count({ where: { tenantId: id } });
   if (robots) throw conflict(`${t.name} still has ${robots} robot${robots > 1 ? 's' : ''}. Take ${robots > 1 ? 'them' : 'it'} back to stock first.`);
+  const contracts = await prisma.contract.count({ where: { tenantId: id } });
+  if (contracts) throw conflict(`${t.name} has ${contracts} AMC/CMC contract${contracts > 1 ? 's' : ''} on record. Delete ${contracts > 1 ? 'them' : 'it'} first.`);
   await prisma.$transaction([
     prisma.site.deleteMany({ where: { tenantId: id } }),
     prisma.user.deleteMany({ where: { tenantId: id } }),

@@ -9,6 +9,7 @@ import { Field, FormError, isEmail } from '../../auth/AuthShell.jsx';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Card, Icon } from '../../components/ui.jsx';
 import { CODE_RE, FLEET_SIZES, PHONE_RE, ROLE_LABEL, fleetLabel } from '../../domain/tenancy.js';
+import { ContractStateBadge, daysText } from './Contracts.jsx';
 
 export function TenantDetail() {
   const { tenantId } = useParams();
@@ -129,6 +130,8 @@ export function TenantDetail() {
       </Card>
 
       <TenantRobots t={t} toast={toast} onChange={reload} />
+
+      <TenantContracts t={t} />
 
       <RecentEmails tenantId={t.id} refresh={emailsKey + (creds ? 1 : 0)} />
 
@@ -318,6 +321,28 @@ function RecentEmails({ tenantId, refresh }) {
   return (
     <Card title="Recent emails" sub="Invites and password emails sent to this tenant’s users">
       <DataTable cols={cols} rows={rows} className="atable" />
+    </Card>
+  );
+}
+
+/** The tenant's AMC/CMC contracts, newest end date first. Editing happens on the contracts page. */
+function TenantContracts({ t }) {
+  const nav = useNavigate();
+  const [rows, setRows] = useState(null);
+  useEffect(() => { adminApi.listContracts({ tenant: t.id, pageSize: 100 }).then((d) => setRows([...d.contracts].reverse()), () => setRows([])); }, [t.id]);
+  if (!rows) return null;
+  const cols = [
+    { h: 'Contract', f: (c) => <b className="mono-b">{c.contractNo}</b> },
+    { h: 'Type', f: (c) => <span className={'atype t-' + c.type.toLowerCase()}>{c.type}</span> },
+    { h: 'Valid', f: (c) => <div className="acell"><b>{fmtDate(c.startDate)} – {fmtDate(c.endDate)}</b><small className={c.state === 'EXPIRING' ? 'awarn' : ''}>{daysText(c)}</small></div> },
+    { h: 'Robots', n: 1, f: (c) => c.robotCount },
+    { h: 'PM visits', n: 1, f: (c) => `${c.pmVisitsDone}/${c.pmVisits}` },
+    { h: 'Status', f: (c) => <ContractStateBadge s={c.state} /> },
+  ];
+  return (
+    <Card title="AMC / CMC contracts" sub={rows.length ? 'Select a contract to edit or renew it' : 'No maintenance contract on record yet'}
+      extra={<Link className="btn" to={`/admin/contracts?tenant=${t.id}`}>{rows.length ? 'Open in contracts' : 'Add a contract'}</Link>}>
+      {rows.length ? <DataTable cols={cols} rows={rows} onRow={(c) => () => nav(`/admin/contracts?tenant=${t.id}&open=${c.id}`)} className="atable" /> : null}
     </Card>
   );
 }

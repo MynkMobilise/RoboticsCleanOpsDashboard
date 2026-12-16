@@ -7,6 +7,7 @@ import { requireRole, requireUser } from '../auth.js';
 import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
 import { robotMapBody, siteBody, siteUpdateBody } from '../lib/schemas.js';
+import { CONTRACT_INCLUDE, contractView } from '../lib/contracts.js';
 
 export const tenantRouter = Router();
 tenantRouter.use(requireUser, requireRole('TENANT_ADMIN', 'TENANT_USER'));
@@ -81,4 +82,12 @@ tenantRouter.delete('/sites/:siteId', adminOnly, async (req, res) => {
   if (s._count.robots) throw conflict(`${s.name} still has ${s._count.robots} robot${s._count.robots > 1 ? 's' : ''}. Move or unmap ${s._count.robots > 1 ? 'them' : 'it'} first.`);
   await prisma.site.delete({ where: { id } });
   res.json({ deleted: { id, name: s.name } });
+});
+
+/** The tenant's own AMC/CMC contracts (read-only; Mobilise manages them). */
+tenantRouter.get('/contracts', async (req, res) => {
+  const rows = await prisma.contract.findMany({
+    where: { tenantId: req.user.tenantId }, include: { ...CONTRACT_INCLUDE, createdBy: false }, orderBy: [{ endDate: 'desc' }, { id: 'desc' }],
+  });
+  res.json({ contracts: rows.map((c) => { const { value, notes, createdBy, ...v } = contractView(c); return v; }) }); // eslint-disable-line no-unused-vars
 });

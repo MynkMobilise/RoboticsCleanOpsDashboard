@@ -19,6 +19,7 @@ import { TenantNew } from './views/admin/TenantNew.jsx';
 import { TenantDetail } from './views/admin/TenantDetail.jsx';
 import { RobotMaster } from './views/admin/RobotMaster.jsx';
 import { Overview as AdminOverview } from './views/admin/Overview.jsx';
+import { Contracts as AdminContracts } from './views/admin/Contracts.jsx';
 import { SitesRobots } from './views/setup/SitesRobots.jsx';
 
 const ROUTES = {
@@ -70,6 +71,7 @@ export default function App() {
         <Route path="tenants/new" element={<TenantNew />} />
         <Route path="tenants/:tenantId" element={<TenantDetail />} />
         <Route path="robots" element={<RobotMaster />} />
+        <Route path="contracts" element={<AdminContracts />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Route>
       <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
