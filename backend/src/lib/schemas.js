@@ -95,7 +95,7 @@ export const deleteTenantBody = z.object({ confirmCode: z.string().trim().toLowe
 // ---- robot master and sites ----------------------------------------------
 const nul = (v) => (typeof v === 'string' && v.trim() === '' ? null : v);
 const date = z.preprocess((v) => (v === '' ? null : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.').nullable().optional());
-const serialNo = z.string().trim().toUpperCase().min(3, 'Enter the serial number.').max(64).regex(/^[A-Z0-9._/-]+$/, 'Use letters, digits, dots, dashes or slashes.');
+const serialNo = z.string().trim().toUpperCase().min(3, 'Enter the serial number.').max(64).regex(/^[A-Z0-9._/:#-]+$/, 'Use letters, digits and . - _ / : #.');
 const id = z.coerce.number().int().positive();
 
 const robotFields = {
@@ -148,7 +148,7 @@ export const CONTRACT_STATES = ['ACTIVE', 'EXPIRING', 'EXPIRED', 'UPCOMING'];
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.');
 const contractFields = {
   type: z.enum(['AMC', 'CMC']),
-  contractNo: z.string().trim().toUpperCase().min(3, 'Enter the contract number.').max(64).regex(/^[A-Z0-9._/-]+$/, 'Use letters, digits, dots, dashes or slashes.'),
+  contractNo: z.string().trim().toUpperCase().min(3, 'Enter the contract number.').max(64).regex(/^[A-Z0-9._/:#-]+$/, 'Use letters, digits and . - _ / : #.'),
   provider: z.preprocess(nul, str(150).nullable().optional()),
   startDate: day,
   endDate: day,

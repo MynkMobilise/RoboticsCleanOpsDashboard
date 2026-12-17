@@ -159,7 +159,7 @@ function AddOneRobot({ tenants, defaultTenant, onClose, onSaved }) {
   async function submit(ev) {
     ev.preventDefault();
     const e = {};
-    if (!/^[A-Z0-9._/-]{3,64}$/.test(f.serialNo.trim().toUpperCase())) e.serialNo = 'Use 3–64 letters, digits, dots, dashes or slashes.';
+    if (!/^[A-Z0-9._/:#-]{3,64}$/.test(f.serialNo.trim().toUpperCase())) e.serialNo = 'Use 3–64 letters, digits and . - _ / : #.';
     if (f.model.trim().length < 2) e.model = 'Enter the model.';
     setErrs(e);
     if (Object.keys(e).length) return;
@@ -210,7 +210,7 @@ function AddManyRobots({ tenants, defaultTenant, onClose, onSaved }) {
     ev.preventDefault();
     const e = {};
     if (!serials.length) e.serials = 'Enter at least one serial number.';
-    else if (serials.some((x) => !/^[A-Z0-9._/-]{3,64}$/.test(x))) e.serials = 'Serial numbers use letters, digits, dots, dashes or slashes (3–64 characters).';
+    else if (serials.some((x) => !/^[A-Z0-9._/:#-]{3,64}$/.test(x))) e.serials = 'Serial numbers use letters, digits and . - _ / : # (3–64 characters).';
     if (f.model === 'Other' && f.otherModel.trim().length < 2) e.otherModel = 'Enter the model name.';
     setErrs(e);
     if (Object.keys(e).length) return;
@@ -322,7 +322,7 @@ function EditRobot({ robot, onClose, onSaved, onDelete }) {
 
   async function submit(ev) {
     ev.preventDefault();
-    if (!/^[A-Z0-9._/-]{3,64}$/.test(f.serialNo.trim().toUpperCase())) { setErrs({ serialNo: 'Use letters, digits, dots, dashes or slashes.' }); return; }
+    if (!/^[A-Z0-9._/:#-]{3,64}$/.test(f.serialNo.trim().toUpperCase())) { setErrs({ serialNo: 'Use letters, digits and . - _ / : #.' }); return; }
     setBusy(true); setFormErr('');
     try { await adminApi.updateRobot(robot.id, { ...f, serialNo: f.serialNo.trim().toUpperCase() }); onSaved(); }
     catch (er) { setErrs(fieldErrors(er)); setFormErr(er.message); setBusy(false); }

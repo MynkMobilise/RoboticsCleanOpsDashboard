@@ -192,7 +192,7 @@ export function logEvent(d, nextId, now, robotId, action, tenantId, siteId) {
   const by = meId();
   d.robotEvents.push({ id: nextId('event'), robotId, action, tenantId, siteId, byUserId: by, createdAt: now });
 }
-const SERIAL_RE = /^[A-Z0-9._/-]{3,64}$/;
+const SERIAL_RE = /^[A-Z0-9._/:#-]{3,64}$/;
 function robotData(b) {
   const out = {};
   for (const k of ['name', 'manufacturer', 'model', 'keenonDeviceId', 'purchaseDate', 'warrantyUntil', 'notes', 'status']) if (b[k] !== undefined) out[k] = clean(b[k]);
@@ -202,7 +202,7 @@ function robotData(b) {
 }
 function checkSerial(d, serialNo, exceptId) {
   const s = serialNo.trim().toUpperCase();
-  if (!SERIAL_RE.test(s)) throw new ApiError(400, 'serialNo: Use letters, digits, dots, dashes or slashes.', { serialNo: 'Use letters, digits, dots, dashes or slashes.' });
+  if (!SERIAL_RE.test(s)) throw new ApiError(400, 'serialNo: Use letters, digits and . - _ / : #.', { serialNo: 'Use letters, digits and . - _ / : #.' });
   if (d.robots.some((r) => r.serialNo === s && r.id !== exceptId)) throw new ApiError(409, 'A robot with this serial number is already in the robot master.', { serialNo: 'Already in the robot master.' });
   return s;
 }
@@ -401,11 +401,11 @@ function contractViewM(d, c, withRobots = true) {
     createdBy: u ? { id: u.id, name: u.name } : null,
   };
 }
-const CNO_RE = /^[A-Z0-9._/-]{3,64}$/;
+const CNO_RE = /^[A-Z0-9._/:#-]{3,64}$/;
 function checkContract(d, b, cur) {
   const next = { ...cur, ...b };
   const no = String(next.contractNo || '').trim().toUpperCase();
-  if (!CNO_RE.test(no)) throw new ApiError(400, 'Enter a valid contract number.', { contractNo: 'Use letters, digits, dots, dashes or slashes.' });
+  if (!CNO_RE.test(no)) throw new ApiError(400, 'Enter a valid contract number.', { contractNo: 'Use letters, digits and . - _ / : #.' });
   if (d.contracts.some((c) => c.contractNo === no && c.id !== cur?.id)) throw new ApiError(409, 'A contract with this number already exists.', { contractNo: 'A contract with this number already exists.' });
   if (!next.startDate || !next.endDate) throw new ApiError(400, 'Enter the start and end dates.', { [next.startDate ? 'endDate' : 'startDate']: 'Required.' });
   if (next.endDate <= next.startDate) throw new ApiError(400, 'The end date must be after the start date.', { endDate: 'The end date must be after the start date.' });

@@ -174,3 +174,13 @@ test('a tenant with robots cannot be deleted; after taking them back it can, wit
   assert.ok(await prisma.robotAssignment.count() > 0, 'robot history is kept');
   assert.equal((await call('priya', 'GET', '/tenant/sites')).status, 401, 'deleted users are signed out');
 });
+
+test('serial numbers may be MAC-style or contain # and _', async () => {
+  const mac = await call('root', 'POST', '/admin/robots', { serialNo: '88:49:2d:a0:4d:2d' });
+  assert.equal(mac.status, 201, JSON.stringify(mac.body));
+  assert.equal(mac.body.robot.serialNo, '88:49:2D:A0:4D:2D');
+  const bulk = await call('root', 'POST', '/admin/robots/bulk', { serialNos: ['KB#0042', 'C40_A.7/2'] });
+  assert.equal(bulk.status, 201, JSON.stringify(bulk.body));
+  assert.equal((await call('root', 'POST', '/admin/robots', { serialNo: 'bad serial!' })).status, 400);
+  for (const r of [mac.body.robot, ...bulk.body.robots]) assert.equal((await call('root', 'DELETE', `/admin/robots/${r.id}`)).status, 200);
+});

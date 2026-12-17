@@ -176,7 +176,7 @@ function ContractForm({ c, tenants, onClose, onSaved, onRenew, onDelete }) {
     ev.preventDefault();
     const e = {};
     if (!f.tenantId) e.tenantId = 'Pick a tenant.';
-    if (!/^[A-Z0-9._/-]{3,64}$/.test(f.contractNo.trim().toUpperCase())) e.contractNo = 'Use 3–64 letters, digits, dots, dashes or slashes.';
+    if (!/^[A-Z0-9._/:#-]{3,64}$/.test(f.contractNo.trim().toUpperCase())) e.contractNo = 'Use 3–64 letters, digits and . - _ / : #.';
     if (!f.startDate) e.startDate = 'Required.';
     if (!f.endDate) e.endDate = 'Required.';
     else if (f.startDate && f.endDate <= f.startDate) e.endDate = 'Must be after the start date.';
