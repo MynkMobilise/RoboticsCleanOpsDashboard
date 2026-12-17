@@ -3,11 +3,11 @@
 
 import { Router } from 'express';
 import { prisma } from '../db.js';
-import { endAllSessions, hashPassword, requireRole, requireUser } from '../auth.js';
+import { hashPassword, requireRole, requireUser } from '../auth.js';
 import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { emailAccessLink } from '../lib/tokens.js';
 import { audit, changes } from '../lib/audit.js';
-import { ROLE_NAME } from '../lib/labels.js';
+import { USER_FIELDS, addTenantUser, inviteView, removeTenantUser, sendTenantUserLink, updateTenantUser, usersView } from '../lib/tenantUsers.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
 import { deleteTenantBody, listQuery, tenantCreateBody, tenantUpdateBody, userCreateBody, userUpdateBody } from '../lib/schemas.js';
 
@@ -15,15 +15,6 @@ export const adminTenantsRouter = Router();
 adminTenantsRouter.use(requireUser, requireRole('SUPER_ADMIN'));
 
 // ---- views ---------------------------------------------------------------
-const USER_FIELDS = { id: true, tenantId: true, name: true, email: true, phone: true, role: true, status: true, lastLoginAt: true, createdAt: true, updatedAt: true, passwordHash: true };
-
-/** Never returns the hash; hasPassword=false means the user has not accepted their invite yet. */
-const userView = ({ passwordHash, ...u }) => ({ ...u, hasPassword: !!passwordHash });
-const usersView = (users) => users.map(userView).sort(byRoleThenName);
-
-/** What the super admin sees after an email attempt. The link lets them share it another way if needed. */
-const inviteView = (r) => (r ? { kind: r.kind, status: r.status, error: r.error, url: r.url } : null);
-
 function tenantView(t) {
   const users = t.users || [];
   return {
@@ -40,7 +31,6 @@ function tenantView(t) {
   };
 }
 
-const byRoleThenName = (a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === 'TENANT_ADMIN' ? -1 : 1);
 
 async function loadTenant(id, db = prisma) {
   const t = await db.tenant.findUnique({
@@ -59,11 +49,6 @@ async function freeCode(name, db) {
     const code = i === 1 ? base : `${base}-${i}`;
     if (!(await db.tenant.findUnique({ where: { code } }))) return code;
   }
-}
-
-async function assertEmailFree(email, db = prisma, exceptUserId = 0) {
-  const u = await db.user.findUnique({ where: { email } });
-  if (u && u.id !== exceptUserId) throw conflict('A user with this email already exists.', { fields: { email: 'Already in use.' } });
 }
 
 // ---- tenants -------------------------------------------------------------
@@ -160,74 +145,17 @@ adminTenantsRouter.get('/:tenantId/users', async (req, res) => {
 });
 
 adminTenantsRouter.post('/:tenantId/users', async (req, res) => {
-  const tenantId = intParam(req.params.tenantId, 'tenant');
-  const b = userCreateBody.parse(req.body);
-  const t = await loadTenant(tenantId);
-  await assertEmailFree(b.email);
-  const user = await prisma.user.create({
-    data: { tenantId, name: b.name, email: b.email, phone: b.phone, role: b.role, passwordHash: b.password ? await hashPassword(b.password) : null },
-    select: USER_FIELDS,
-  });
-  const invite = b.sendInvite ? await emailAccessLink(user, t) : null;
-  await audit(req, {
-    action: 'USER_ADDED', entityType: 'USER', entityId: user.id, entityLabel: user.email, tenantId,
-    summary: `Added ${user.name} <${user.email}> to ${t.name} as ${ROLE_NAME[user.role]}${invite ? ', invite emailed' : ', temporary password set'}`,
-  });
-  res.status(201).json({ user: userView(user), invite: inviteView(invite) });
+  const t = await loadTenant(intParam(req.params.tenantId, 'tenant'));
+  res.status(201).json(await addTenantUser(req, t, userCreateBody.parse(req.body)));
 });
 
 adminTenantsRouter.patch('/:tenantId/users/:userId', async (req, res) => {
-  const tenantId = intParam(req.params.tenantId, 'tenant');
-  const userId = intParam(req.params.userId, 'user');
-  const { password, ...b } = userUpdateBody.parse(req.body);
-
-  let before;
-  const user = await prisma.$transaction(async (db) => {
-    const cur = await db.user.findFirst({ where: { id: userId, tenantId } });
-    before = cur;
-    if (!cur) throw notFound('User not found in this tenant.');
-    if (b.email && b.email !== cur.email) await assertEmailFree(b.email, db, userId);
-
-    const wasActiveAdmin = cur.role === 'TENANT_ADMIN' && cur.status === 'ACTIVE';
-    const staysActiveAdmin = (b.role ?? cur.role) === 'TENANT_ADMIN' && (b.status ?? cur.status) === 'ACTIVE';
-    if (wasActiveAdmin && !staysActiveAdmin) {
-      const others = await db.user.count({ where: { tenantId, role: 'TENANT_ADMIN', status: 'ACTIVE', NOT: { id: userId } } });
-      if (!others) throw conflict('Every tenant needs at least one active tenant admin. Make another user admin first.');
-    }
-    // A new password or deactivation signs the user out of every device.
-    if (password || b.status === 'INACTIVE') await endAllSessions(userId, db);
-    return db.user.update({
-      where: { id: userId },
-      data: { ...b, ...(password ? { passwordHash: await hashPassword(password) } : {}) },
-      select: USER_FIELDS,
-    });
-  });
-  const diff = changes(before, { ...b, ...(password ? { password: 'x' } : {}) });
-  if (Object.keys(diff).length) {
-    const action = diff.status ? (user.status === 'ACTIVE' ? 'USER_ACTIVATED' : 'USER_DEACTIVATED')
-      : diff.role ? 'USER_ROLE_CHANGED' : diff.password ? 'USER_PASSWORD_SET' : 'USER_UPDATED';
-    const what = { USER_ACTIVATED: 'Activated', USER_DEACTIVATED: 'Deactivated', USER_PASSWORD_SET: 'Set a new password for' }[action];
-    await audit(req, {
-      action, entityType: 'USER', entityId: userId, entityLabel: user.email, tenantId, details: diff,
-      summary: action === 'USER_ROLE_CHANGED' ? `Made ${user.name} ${ROLE_NAME[user.role]}` : what ? `${what} ${user.name}` : `Edited ${user.name}: ${Object.keys(diff).join(', ')}`,
-    });
-  }
-  res.json({ user: userView(user) });
+  res.json(await updateTenantUser(req, intParam(req.params.tenantId, 'tenant'), intParam(req.params.userId, 'user'), userUpdateBody.parse(req.body)));
 });
 
 /** Emails the user an invite link (no password yet) or a reset link (has one). */
 adminTenantsRouter.post('/:tenantId/users/:userId/email-link', async (req, res) => {
-  const tenantId = intParam(req.params.tenantId, 'tenant');
-  const userId = intParam(req.params.userId, 'user');
-  const user = await prisma.user.findFirst({ where: { id: userId, tenantId }, include: { tenant: true } });
-  if (!user) throw notFound('User not found in this tenant.');
-  if (user.status !== 'ACTIVE') throw conflict('This user is deactivated. Activate them first.');
-  const invite = await emailAccessLink(user, user.tenant);
-  await audit(req, {
-    action: 'USER_LINK_SENT', entityType: 'USER', entityId: userId, entityLabel: user.email, tenantId,
-    summary: `Emailed ${user.passwordHash ? 'a password reset' : 'an invite'} link to ${user.name} <${user.email}>`, details: { status: invite?.status },
-  });
-  res.json({ invite: inviteView(invite) });
+  res.json(await sendTenantUserLink(req, intParam(req.params.tenantId, 'tenant'), intParam(req.params.userId, 'user')));
 });
 
 /** Recent emails sent to this tenant's users (newest first). */
@@ -275,18 +203,5 @@ adminTenantsRouter.delete('/:tenantId', async (req, res) => {
 
 /** Removes a user from the tenant for good (sign-in links and sessions go with them). Keeps the last active admin. */
 adminTenantsRouter.delete('/:tenantId/users/:userId', async (req, res) => {
-  const tenantId = intParam(req.params.tenantId, 'tenant');
-  const userId = intParam(req.params.userId, 'user');
-  const u = await prisma.$transaction(async (db) => {
-    const u = await db.user.findFirst({ where: { id: userId, tenantId } });
-    if (!u) throw notFound('User not found in this tenant.');
-    if (u.role === 'TENANT_ADMIN' && u.status === 'ACTIVE') {
-      const others = await db.user.count({ where: { tenantId, role: 'TENANT_ADMIN', status: 'ACTIVE', NOT: { id: userId } } });
-      if (!others) throw conflict('This is the only active tenant admin. Make another user admin before removing them.');
-    }
-    await db.user.delete({ where: { id: userId } });
-    return u;
-  });
-  await audit(req, { action: 'USER_DELETED', entityType: 'USER', entityId: userId, entityLabel: u.email, tenantId, summary: `Removed ${u.name} <${u.email}> (${ROLE_NAME[u.role]})` });
-  res.json({ deleted: { id: userId } });
+  res.json(await removeTenantUser(req, intParam(req.params.tenantId, 'tenant'), intParam(req.params.userId, 'user')));
 });

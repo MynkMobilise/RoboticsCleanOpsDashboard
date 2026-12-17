@@ -25,15 +25,25 @@ import { SuperAdmins } from './views/admin/SuperAdmins.jsx';
 import { ActivityLog } from './views/setup/ActivityLog.jsx';
 import { SitesRobots } from './views/setup/SitesRobots.jsx';
 import { EmptyFleet } from './views/tenant/EmptyFleet.jsx';
+import { Team } from './views/tenant/Team.jsx';
+import { Profile } from './views/tenant/Profile.jsx';
+import { usePage } from './admin/AdminLayout.jsx';
 
 const ROUTES = {
   overview: Overview, 'live-map': LiveMap, fleet: Fleet, sites: Sites,
   'rep-utilization': R.Utilization, 'rep-cleaning': R.Cleaning, 'rep-tasks': R.Tasks, 'rep-battery': R.Battery, 'rep-uptime': R.Uptime,
   'rep-faults': R.Faults, 'rep-coverage': R.Coverage, 'rep-robots': R.Robots, 'rep-schedule': R.Schedule,
   components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots, activity: ActivityLog,
+  team: Team, profile: Profile,
 };
 /** Pages that work without any robots; every other page needs at least one robot at an active site. */
-const SETUP = new Set(['my-sites', 'activity', 'data-map']);
+const SETUP = new Set(['my-sites', 'activity', 'data-map', 'team', 'profile']);
+
+/** The same profile page inside the super admin console. */
+function AdminProfile() {
+  usePage('My profile', 'Your details and password');
+  return <Profile />;
+}
 
 /** The fleet dashboard. Only mounted once signed in, so fleet data is not loaded for visitors. */
 function Dashboard() {
@@ -86,6 +96,7 @@ export default function App() {
         <Route path="contracts" element={<AdminContracts />} />
         <Route path="audit" element={<AuditLog />} />
         <Route path="users" element={<SuperAdmins />} />
+        <Route path="profile" element={<AdminProfile />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Route>
       <Route path="*" element={<RequireAuth><TenantOnly><DashboardProvider><Dashboard /></DashboardProvider></TenantOnly></RequireAuth>} />

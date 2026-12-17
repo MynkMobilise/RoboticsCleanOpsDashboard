@@ -247,6 +247,28 @@ is the target shape for that later step.
   "assignedAt": "…", "createdAt": "…", "updatedAt": "…" }
 ```
 
+## Team (tenant admin)
+
+`TENANT_ADMIN` only (403 otherwise), always scoped to their own organisation. Same rules as the super admin's tenant-user
+routes (`backend/src/lib/tenantUsers.js`): at least one active tenant admin remains, and you cannot change your own role,
+deactivate or remove yourself, or set your own password here (use My profile).
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/tenant/team` | | `{ users, meId }` |
+| POST | `/api/tenant/team` | `{ name, email, phone?, role = TENANT_USER, sendInvite = true, password? }` | `{ user, invite }` (201) |
+| PATCH | `/api/tenant/team/:userId` | any of `name, email, phone, role, status, password` | `{ user }` |
+| POST | `/api/tenant/team/:userId/email-link` | | `{ invite }` |
+| DELETE | `/api/tenant/team/:userId` | | `{ deleted }` |
+
+## My profile (any signed-in user)
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/auth/profile` | | `{ profile: { id, name, email, phone, role, lastLoginAt, createdAt, tenant } }` |
+| PATCH | `/api/auth/profile` | `{ name?, phone? }` (email and role are changed by an admin) | `{ profile, session }` |
+| POST | `/api/auth/password/change` | `{ currentPassword, newPassword }` | `{ changed: true }`; signs out other devices, keeps this one, emails a notice |
+
 ## Open items (from the BRD)
 
 - Keenon API access and field names for cleaning logs, faults and component counters.

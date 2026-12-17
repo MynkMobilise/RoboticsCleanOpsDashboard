@@ -4,13 +4,13 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { checkPassword, endAllSessions, endSession, hashPassword, requireUser, sessionView, startSession } from '../auth.js';
 import { conflict, forbidden, unauthorized } from '../lib/http.js';
-import { forgotBody, loginBody, setPasswordBody, signupBody, tokenBody } from '../lib/schemas.js';
+import { changePasswordBody, forgotBody, loginBody, profileBody, setPasswordBody, signupBody, tokenBody } from '../lib/schemas.js';
 import { config } from '../config.js';
 import { sendMail } from '../lib/mailer.js';
 import { passwordChangedEmail, welcomeEmail } from '../lib/emails.js';
 import { emailResetLink, findToken } from '../lib/tokens.js';
 import { badRequest } from '../lib/http.js';
-import { audit } from '../lib/audit.js';
+import { audit, changes } from '../lib/audit.js';
 
 export const authRouter = Router();
 
@@ -67,6 +67,44 @@ authRouter.post('/logout', async (req, res) => {
 });
 
 authRouter.get('/me', requireUser, (req, res) => res.json(sessionView(req.user)));
+
+// ---- my profile (any signed-in user) ---------------------------------------
+const profileView = (u) => ({
+  id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt,
+  tenant: u.tenant ? { id: u.tenant.id, name: u.tenant.name, code: u.tenant.code } : null,
+});
+
+authRouter.get('/profile', requireUser, (req, res) => res.json({ profile: profileView(req.user) }));
+
+/** Name and phone only; email and role are changed by an admin. */
+authRouter.patch('/profile', requireUser, async (req, res) => {
+  const b = profileBody.parse(req.body);
+  const u = await prisma.user.update({ where: { id: req.user.id }, data: b, include: { tenant: true } });
+  const diff = changes(req.user, b);
+  if (Object.keys(diff).length) {
+    await audit(req, { action: 'PROFILE_UPDATED', entityType: 'USER', entityId: u.id, entityLabel: u.email, tenantId: u.tenantId, details: diff, summary: `${u.name} edited their profile: ${Object.keys(diff).join(', ')}` });
+  }
+  res.json({ profile: profileView(u), session: sessionView(u) });
+});
+
+/** Checks the current password, signs out every other device and keeps this one signed in with a fresh session. */
+authRouter.post('/password/change', requireUser, async (req, res) => {
+  const { currentPassword, newPassword } = changePasswordBody.parse(req.body);
+  if (!(await checkPassword(currentPassword, req.user.passwordHash))) {
+    throw badRequest('Your current password is not right.', { fields: { currentPassword: 'Not right.' } });
+  }
+  // Keep the same "keep me signed in" choice: short sessions last at most 12 hours.
+  const remember = (await prisma.userSession.findUnique({ where: { id: req.sessionId } })).expiresAt - Date.now() > 13 * 36e5;
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: req.user.id }, data: { passwordHash: await hashPassword(newPassword) } }),
+    prisma.userToken.updateMany({ where: { userId: req.user.id, usedAt: null }, data: { usedAt: new Date() } }),
+    endAllSessions(req.user.id),
+  ]);
+  await startSession(req, res, req.user, remember);
+  await audit(req, { action: 'PASSWORD_CHANGED', entityType: 'USER', entityId: req.user.id, entityLabel: req.user.email, tenantId: req.user.tenantId, summary: `${req.user.name} changed their password` });
+  await sendMail({ to: req.user.email, ...passwordChangedEmail({ name: req.user.name }), template: 'password-changed', userId: req.user.id, tenantId: req.user.tenantId });
+  res.json({ changed: true });
+});
 
 // ---- password links ------------------------------------------------------
 const recentForgot = new Map(); // email -> time, to stop one address being flooded

@@ -196,3 +196,12 @@ export const superAdminUpdateBody = z.object({
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   password: password.optional(),
 });
+
+/** Tenant admin adding someone to their own organisation (same choices as the super admin). */
+export const teamCreateBody = userCreateBody;
+export const teamUpdateBody = userUpdateBody;
+
+/** Anyone editing their own profile. Email and role are changed by an admin. */
+export const profileBody = z.object({ name: name(120).optional(), phone: phoneNullable });
+export const changePasswordBody = z.object({ currentPassword: z.string().min(1, 'Enter your current password.'), newPassword: password })
+  .refine((b) => b.currentPassword !== b.newPassword, { message: 'Choose a password different from your current one.', path: ['newPassword'] });

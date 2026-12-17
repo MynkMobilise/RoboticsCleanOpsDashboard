@@ -80,7 +80,9 @@ export const NAV = [
   ]],
   ['Setup', [
     ['my-sites', 'Sites & robots', 'Your sites and which robots work at each', 'pin'],
+    ['team', 'Team', 'People in your organisation and what they can do', 'users', { adminOnly: true }],
     ['activity', 'Activity log', 'Who changed what in your organisation, and when', 'shield'],
+    ['profile', 'My profile', 'Your details and password', 'user'],
   ]],
   ['Build', [
     ['data-map', 'API data mapping', 'Which Keenon fields feed which widget', 'plug'],

@@ -10,7 +10,7 @@ const BASE = import.meta.env.VITE_API_BASE || '/api';
 
 /** Error with the HTTP status, so callers can tell "signed out" (401) from "server down" (no status). */
 export class AuthError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, fields) { super(message); this.status = status; this.fields = fields; }
 }
 
 async function call(method, path, body) {
@@ -27,7 +27,7 @@ async function call(method, path, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = res.status >= 500 || (res.status === 404 && !data.message) ? 'The server is not available right now. Try again in a minute.' : data.message;
-    throw new AuthError(msg || `Request failed (${res.status})`, res.status);
+    throw new AuthError(msg || `Request failed (${res.status})`, res.status, data.fields);
   }
   return data;
 }
@@ -107,6 +107,40 @@ const mock = {
   },
 };
 
+// My profile (mock): the signed-in user's row in the browser store.
+function mySession() {
+  try { return JSON.parse(localStorage.getItem('cleanops.session') || sessionStorage.getItem('cleanops.session')); } catch { return null; }
+}
+const PHONE = /^[+0-9 ()-]{7,20}$/;
+const profileOf = (d, s) => {
+  const u = d.users.find((x) => x.id === s?.user.id);
+  const t = d.tenants.find((x) => x.id === (u?.tenantId ?? s?.tenant?.id)) || null;
+  const p = u || { id: s.user.id, name: s.user.name, email: s.user.email, phone: null, role: s.user.role, lastLoginAt: null, createdAt: null };
+  return { profile: { id: p.id, name: p.name, email: p.email, phone: p.phone, role: p.role, lastLoginAt: p.lastLoginAt, createdAt: p.createdAt, tenant: t && { id: t.id, name: t.name, code: t.code } }, session: session(p, t) };
+};
+Object.assign(mock, {
+  async profile() { await wait(200); return { profile: profileOf(load(), mySession()).profile }; },
+  async updateProfile({ name, phone }) {
+    await wait(400);
+    if (name !== undefined && name.trim().length < 2) throw new AuthError('Enter at least 2 characters for your name.', 400, { name: 'Enter at least 2 characters.' });
+    if (phone && !PHONE.test(phone.trim())) throw new AuthError('Enter a valid phone number.', 400, { phone: 'Enter a valid phone number.' });
+    return tx((d, { now }) => {
+      const s = mySession();
+      const u = d.users.find((x) => x.id === s?.user.id);
+      if (u) { if (name !== undefined) u.name = name.trim(); if (phone !== undefined) u.phone = phone.trim() || null; u.updatedAt = now; }
+      else if (name !== undefined) s.user.name = name.trim();
+      return profileOf(d, s);
+    });
+  },
+  async changePassword({ currentPassword, newPassword }) {
+    await wait(500);
+    if (currentPassword.length < 8) throw new AuthError('Your current password is not right.', 400, { currentPassword: 'Not right.' });
+    if (newPassword.length < 8) throw new AuthError('Use at least 8 characters.', 400, { newPassword: 'Use at least 8 characters.' });
+    if (newPassword === currentPassword) throw new AuthError('Choose a password different from your current one.', 400, { newPassword: 'Same as your current password.' });
+    return { changed: true };
+  },
+});
+
 const BAD_LINK = 'This link is invalid or has expired. Ask your admin for a new invite, or use “Forgot password” again.';
 
 const http = {
@@ -118,6 +152,9 @@ const http = {
   forgotPassword: (b) => post('/auth/password/forgot', b),
   tokenInfo: (b) => post('/auth/password/token', b),
   setPassword: (b) => post('/auth/password/set', b),
+  profile: () => call('GET', '/auth/profile'),
+  updateProfile: (b) => call('PATCH', '/auth/profile', b),
+  changePassword: (b) => post('/auth/password/change', b),
 };
 
 export const authApi = MODE === 'http' ? http : mock;

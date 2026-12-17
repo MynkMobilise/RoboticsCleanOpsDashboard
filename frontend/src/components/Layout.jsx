@@ -1,7 +1,7 @@
 // App shell: side navigation, top bar with filters and the live clock, drawer and toast.
 
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { NAV, RANGES, VIEWS } from '../domain/constants.js';
 import { hms } from '../domain/format.js';
 import { useDash } from '../state/DashboardContext.jsx';
@@ -17,7 +17,9 @@ export function WhoAmI() {
   return (
     <div className="whoami">
       <span className="av">{initials}</span>
-      <div><b title={session.user.email}>{session.user.name}</b><small>{session.role === 'superadmin' ? 'Super admin' : session.tenant.name}</small></div>
+      <Link className="who" to={session.role === 'superadmin' ? '/admin/profile' : '/profile'} title={`${session.user.email} · My profile`}>
+        <b>{session.user.name}</b><small>{session.role === 'superadmin' ? 'Super admin' : session.tenant.name}</small>
+      </Link>
       <button onClick={logout} title="Sign out" aria-label="Sign out">
         <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg>
       </button>
@@ -55,7 +57,7 @@ export function Layout() {
             {NAV.map(([group, items]) => (
               <div key={group} style={{ display: 'contents' }}>
                 <h4>{group}</h4>
-                {items.map(([id, title, , icon]) => (
+                {items.filter(([, , , , o]) => !o?.adminOnly || session.user.role === 'TENANT_ADMIN').map(([id, title, , icon]) => (
                   <NavLink key={id} to={'/' + id} className={({ isActive }) => 'nav' + (isActive ? ' on' : '')} onClick={() => setNavOpen(false)}>
                     <Icon n={icon} /><span>{title}</span>
                   </NavLink>

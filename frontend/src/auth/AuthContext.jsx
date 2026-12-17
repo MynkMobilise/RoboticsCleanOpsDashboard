@@ -69,6 +69,8 @@ export function AuthProvider({ children }) {
     loginTenant: async ({ remember, ...b }) => start(await authApi.tenantLogin(b), remember),
     loginAdmin: async ({ remember, ...b }) => start(await authApi.adminLogin(b), remember),
     signupTenant: (b) => authApi.tenantSignup(b),
+    /** Keeps the stored profile in step after the user edits their own name. */
+    refreshSession: (s) => { store(s); setSession(s); },
     logout: async () => {
       const role = session?.role;
       try { await authApi.logout(); } catch { /* the cookie is cleared server-side when reachable; sign out locally either way */ }

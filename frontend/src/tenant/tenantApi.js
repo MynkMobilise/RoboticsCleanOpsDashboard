@@ -2,7 +2,7 @@
 // Tenant admins can add/edit sites and map robots to sites; tenant users can only read.
 
 import { ApiError, load, tx, wait } from '../mock/db.js';
-import { logEvent, robotView } from '../admin/adminApi.js';
+import { adminApi, logEvent, robotView } from '../admin/adminApi.js';
 
 import { notifyUnauthorized } from '../api/session.js';
 import { mockListAudit, withAudit } from '../mock/audit.js';
@@ -30,6 +30,11 @@ const http = {
   listRobots: () => req('GET', '/tenant/robots'),
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
   fleet: () => req('GET', '/tenant/fleet'),
+  listTeam: () => req('GET', '/tenant/team'),
+  addTeamUser: (b) => req('POST', '/tenant/team', b),
+  updateTeamUser: (id, b) => req('PATCH', `/tenant/team/${id}`, b),
+  emailTeamLink: (id) => req('POST', `/tenant/team/${id}/email-link`, {}),
+  deleteTeamUser: (id) => req('DELETE', `/tenant/team/${id}`),
   listAudit: (f = {}) => req('GET', `/tenant/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
 };
 
@@ -148,6 +153,34 @@ mock.fleet = async () => {
       unmappedRobots: d.robots.filter((r) => r.tenantId === tenantId && !r.siteId && r.status !== 'RETIRED').length, robotsOnInactiveSites: mapped.length - robots.length },
   };
 };
+
+// Team: the super admin mock already has the tenant-user rules; add the tenant admin's own guards on top.
+function meUser() {
+  try { return JSON.parse(localStorage.getItem('cleanops.session') || sessionStorage.getItem('cleanops.session')).user.id; } catch { return null; }
+}
+Object.assign(mock, {
+  async listTeam() {
+    const { tenantId } = guardAdmin();
+    const r = await adminApi.getTenant(tenantId);
+    return { users: r.users, meId: meUser() };
+  },
+  addTeamUser: (b) => adminApi.addUser(guardAdmin().tenantId, b),
+  updateTeamUser(id, b) {
+    const { tenantId } = guardAdmin();
+    if (Number(id) === meUser()) {
+      if (b.status === 'INACTIVE') throw new ApiError(409, 'You cannot deactivate your own account. Ask another tenant admin.');
+      if (b.role) { const me = load().users.find((u) => u.id === Number(id)); if (me && me.role !== b.role) throw new ApiError(409, 'You cannot change your own role. Ask another tenant admin.'); }
+      if (b.password) throw new ApiError(409, 'Change your own password from My profile.');
+    }
+    return adminApi.updateUser(tenantId, id, b);
+  },
+  emailTeamLink: (id) => adminApi.emailLink(guardAdmin().tenantId, id),
+  deleteTeamUser(id) {
+    const { tenantId } = guardAdmin();
+    if (Number(id) === meUser()) throw new ApiError(409, 'You cannot remove your own account. Ask another tenant admin.');
+    return adminApi.deleteUser(tenantId, id);
+  },
+});
 
 mock.listAudit = (f) => mockListAudit(f, me().tenantId);
 withAudit(mock, {
