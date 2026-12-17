@@ -24,6 +24,7 @@ import { AuditLog } from './views/admin/AuditLog.jsx';
 import { SuperAdmins } from './views/admin/SuperAdmins.jsx';
 import { ActivityLog } from './views/setup/ActivityLog.jsx';
 import { SitesRobots } from './views/setup/SitesRobots.jsx';
+import { EmptyFleet } from './views/tenant/EmptyFleet.jsx';
 
 const ROUTES = {
   overview: Overview, 'live-map': LiveMap, fleet: Fleet, sites: Sites,
@@ -31,6 +32,8 @@ const ROUTES = {
   'rep-faults': R.Faults, 'rep-coverage': R.Coverage, 'rep-robots': R.Robots, 'rep-schedule': R.Schedule,
   components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots, activity: ActivityLog,
 };
+/** Pages that work without any robots; every other page needs at least one robot at an active site. */
+const SETUP = new Set(['my-sites', 'activity', 'data-map']);
 
 /** The fleet dashboard. Only mounted once signed in, so fleet data is not loaded for visitors. */
 function Dashboard() {
@@ -40,7 +43,7 @@ function Dashboard() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        {Object.entries(ROUTES).map(([path, El]) => <Route key={path} path={'/' + path} element={<El />} />)}
+        {Object.entries(ROUTES).map(([path, El]) => <Route key={path} path={'/' + path} element={SETUP.has(path) || model.ROBOTS.length ? <El /> : <EmptyFleet />} />)}
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>
@@ -51,6 +54,12 @@ function Dashboard() {
 function GuestOnly({ children }) {
   const { session } = useAuth();
   return session ? <Navigate to={homeFor(session)} replace /> : children;
+}
+
+/** Tenant dashboard only; super admins go to their console. */
+function TenantOnly({ children }) {
+  const { session } = useAuth();
+  return session.role === 'superadmin' ? <Navigate to={homeFor(session)} replace /> : children;
 }
 
 /** Super admin console only; tenants are sent to their dashboard. */
@@ -79,7 +88,7 @@ export default function App() {
         <Route path="users" element={<SuperAdmins />} />
         <Route path="*" element={<Navigate to="overview" replace />} />
       </Route>
-      <Route path="*" element={<RequireAuth><DashboardProvider><Dashboard /></DashboardProvider></RequireAuth>} />
+      <Route path="*" element={<RequireAuth><TenantOnly><DashboardProvider><Dashboard /></DashboardProvider></TenantOnly></RequireAuth>} />
     </Routes>
   );
 }

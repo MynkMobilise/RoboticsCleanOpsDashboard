@@ -65,7 +65,9 @@ export function Layout() {
           </nav>
           <footer>
             <b><i />Telemetry link {S.live ? 'active' : 'paused'}</b>
-            {apiMode === 'mock' ? <>Sample data · view-only<br />Live feed is simulated in the browser</> : <>Connected to CleanOps API · view-only</>}
+            {model.real
+              ? <>Your robots · view-only<br />Live status is simulated until Keenon is connected</>
+              : apiMode === 'mock' ? <>Sample data · view-only<br />Live feed is simulated in the browser</> : <>Connected to CleanOps API · view-only</>}
             <WhoAmI />
           </footer>
         </aside>
@@ -94,7 +96,8 @@ export function Layout() {
             <button className={'livebtn' + (S.live ? '' : ' off')} onClick={() => set({ live: !S.live })} title={S.live ? 'Pause live updates' : 'Resume live updates'}>
               <i /><span>{S.live ? 'Live' : 'Paused'}</span> · <Clock />
             </button>
-            {model.sample ? <span className="sample">Sample data</span> : null}
+            {model.real ? <span className="sample" title="Your sites, robots and contracts are real. Status, positions, tasks and history are simulated until the Keenon feed is connected.">Simulated telemetry</span>
+              : model.sample ? <span className="sample">Sample data</span> : null}
           </div>
           <div className="view" key={view.id}><Outlet /></div>
         </main>

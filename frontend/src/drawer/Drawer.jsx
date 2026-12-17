@@ -233,7 +233,7 @@ const DR = {
           <div className="acts" style={{ marginBottom: 10 }}><Pill s={s.c}>{s.l}</Pill></div>
           <KV items={[['Type', a.type === 'AMC' ? 'Annual Maintenance Contract' : 'Comprehensive Maintenance Contract'], ['Contract no.', code(a.no)], ['Provider', a.provider],
             ['Valid from', fmtD(a.start)], ['Valid until', fmtD(a.end)], [s.d < 0 ? 'Expired' : 'Days left', Math.abs(s.d) + ' days' + (s.d < 0 ? ' ago' : '')],
-            ['PM visits', `${a.done} of 4 done`], ['Next PM visit', a.next && s.d >= 0 ? fmtD(a.next) : '–']]} />
+            ['PM visits', `${a.done} of ${a.visits} done`], ['Next PM visit', a.next && s.d >= 0 ? fmtD(a.next) : '–']]} />
         </Section>
         <Section h="Coverage"><Note>{a.scope}</Note></Section>
       </> : <Section h="Contract"><Note>This robot has no AMC or CMC on record, so repairs would be billed per visit.</Note></Section>}

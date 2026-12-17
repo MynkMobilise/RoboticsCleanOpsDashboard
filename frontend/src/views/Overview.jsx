@@ -88,7 +88,7 @@ export function Overview() {
           {f ? (
             <>
               <Tabs value={f.key} onChange={(id) => set({ ovFloor: id })}
-                items={floors.map((x) => ({ id: x.key, label: `${S.site === 'ALL' ? x.site + ' · ' : ''}${x.building} ${x.floor}`, count: rs.filter((r) => r.floor === x).length }))} />
+                items={floors.map((x) => ({ id: x.key, label: `${S.site === 'ALL' ? x.siteShort + ' · ' : ''}${x.building} ${x.floor}`, count: rs.filter((r) => r.floor === x).length }))} />
               <FloorMap f={f} />
               <StatusLegend />
             </>

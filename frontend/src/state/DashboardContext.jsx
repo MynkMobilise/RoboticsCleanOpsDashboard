@@ -26,6 +26,22 @@ export function DashboardProvider({ children }) {
   const navigate = useNavigate();
 
   useEffect(() => { loadFleet().then(setModel, (e) => setError(e.message)); }, []);
+  /** Reloads sites and robots after the tenant admin changes them, dropping filters that point at robots or sites now gone. */
+  const reload = useCallback(async () => {
+    try {
+      const m = await loadFleet();
+      setModel(m);
+      setS((s) => ({
+        ...s,
+        ...(s.site !== 'ALL' && !m.SB[s.site] ? { site: 'ALL', robot: 'ALL' } : {}),
+        ...(s.robot !== 'ALL' && !m.RB[s.robot] ? { robot: 'ALL' } : {}),
+        ...(s.sel && !m.RB[s.sel] ? { sel: null } : {}),
+        ...(s.mapSite && !m.SB[s.mapSite] ? { mapSite: null, mapFloor: null } : {}),
+        ovFloor: null, covFloor: null,
+      }));
+      setDrawer(null);
+    } catch (e) { console.warn('Fleet reload failed', e); }
+  }, []);
 
   const liveRef = useRef(S.live);
   liveRef.current = S.live;
@@ -87,7 +103,7 @@ export function DashboardProvider({ children }) {
 
   const q = useMemo(() => (model ? makeSelectors(model, S) : null), [model, S, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const value = { model, error, tick, S, set, q, drawer, openDrawer, closeDrawer, go, navOpen, setNavOpen, toast, toastMsg, ...actions };
+  const value = { model, error, reload, tick, S, set, q, drawer, openDrawer, closeDrawer, go, navOpen, setNavOpen, toast, toastMsg, ...actions };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

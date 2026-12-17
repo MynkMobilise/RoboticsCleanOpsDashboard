@@ -9,7 +9,7 @@ export function hydrate(dto) {
   const m = {
     NOW,
     FRAC: Math.max(0.3, (NOW.getHours() * 60 + NOW.getMinutes()) / 1440),
-    sample: !!dto.sample,
+    sample: !!dto.sample, real: !!dto.real, counts: null,
     SITES: [], FLOORS: [], ROBOTS: [], TASKS: [], FAULTS: [], LOG: [], H: dto.history,
     FTYPES: dto.faultTypes,
     SB: {}, FB: {}, ZB: {}, RB: {},

@@ -1,33 +1,27 @@
-// The only place the UI gets data from. Two modes, picked by VITE_API_MODE:
-//   mock (default): sample data generated in the browser, with a simulated live feed.
-//   http:           the Express backend (backend/), see docs/api-contract.md.
-// Views never call fetch directly, so switching to the real backend is a config change.
+// The only place the fleet dashboard gets data from.
+// The tenant's real sites, robots and contracts come from GET /api/tenant/fleet (or the browser mock store
+// when VITE_API_MODE=mock). Live status, positions, tasks and history are simulated per real robot on top,
+// until the backend stores Keenon telemetry. VITE_FLEET_MODE=demo shows the old 4-site sample fleet instead.
 
-import { generateFleet } from '../mock/generateFleet.js';
+import { generateFleet, planFromTenant } from '../mock/generateFleet.js';
 import { simulateTick } from '../mock/simulator.js';
-import { hydrate, applyLive } from '../domain/hydrate.js';
+import { hydrate } from '../domain/hydrate.js';
+import { tenantApi } from '../tenant/tenantApi.js';
 
-// Fleet data can stay on sample data while sign-in, tenants and robots use the real API,
-// because the backend has no Keenon fleet endpoints yet. VITE_FLEET_MODE overrides VITE_API_MODE for fleet data only.
-const MODE = import.meta.env.VITE_FLEET_MODE || import.meta.env.VITE_API_MODE || 'mock';
-const BASE = import.meta.env.VITE_API_BASE || '/api';
+const DEMO = import.meta.env.VITE_FLEET_MODE === 'demo';
+export const apiMode = import.meta.env.VITE_API_MODE || 'mock';
 
-async function get(path) {
-  const res = await fetch(BASE + path, { headers: { Accept: 'application/json' }, credentials: 'include' });
-  if (!res.ok) throw new Error(`GET ${path} failed: ${res.status} ${res.statusText}`);
-  return res.json();
-}
-
-export const apiMode = MODE;
-
-/** Loads the full fleet snapshot and returns the linked model. */
+/** Loads the tenant's fleet and returns the linked model. */
 export async function loadFleet() {
-  const dto = MODE === 'http' ? await get('/fleet') : generateFleet(new Date());
-  return hydrate(dto);
+  const now = new Date();
+  if (DEMO) return hydrate(generateFleet(now));
+  const t = await tenantApi.fleet();
+  const m = hydrate(generateFleet(now, planFromTenant(t)));
+  m.counts = t.counts;
+  return m;
 }
 
-/** Advances live state by one step (every 2 s). Mutates the model in place. */
+/** Advances live state by one step (every 2 s). Mutates the model in place. Simulated until Keenon telemetry is stored. */
 export async function refreshLive(model) {
-  if (MODE === 'http') applyLive(model, await get('/fleet/live'));
-  else simulateTick(model);
+  simulateTick(model);
 }

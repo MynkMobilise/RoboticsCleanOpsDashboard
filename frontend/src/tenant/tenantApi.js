@@ -29,6 +29,7 @@ const http = {
   deleteSite: (id) => req('DELETE', `/tenant/sites/${id}`),
   listRobots: () => req('GET', '/tenant/robots'),
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
+  fleet: () => req('GET', '/tenant/fleet'),
   listAudit: (f = {}) => req('GET', `/tenant/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
 };
 
@@ -120,6 +121,32 @@ const mock = {
       return { robots: rs.map((r) => robotView(d, r)), changed: changing.length };
     });
   },
+};
+
+/** Same rules as GET /api/tenant/fleet in backend/src/routes/tenantSetup.js. */
+mock.fleet = async () => {
+  await wait(200);
+  const d = load(); const { tenantId } = me();
+  const day = new Date().toISOString().slice(0, 10);
+  const sites = d.sites.filter((x) => x.tenantId === tenantId).sort((a, b) => a.name.localeCompare(b.name));
+  const active = sites.filter((x) => x.status === 'ACTIVE');
+  const mapped = d.robots.filter((r) => r.tenantId === tenantId && r.siteId && r.status !== 'RETIRED').sort((a, b) => a.serialNo.localeCompare(b.serialNo));
+  const robots = mapped.filter((r) => active.some((x) => x.id === r.siteId));
+  const contracts = (d.contracts || []).filter((c) => c.tenantId === tenantId).sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id);
+  const live = (c) => c.startDate <= day && c.endDate >= day;
+  const cover = (id) => { const cs = contracts.filter((c) => c.robotIds.includes(id)); return cs.find(live) || cs[0] || null; };
+  const withRobots = new Set(robots.map((r) => r.siteId));
+  return {
+    generatedAt: new Date().toISOString(),
+    sites: active.filter((x) => withRobots.has(x.id)).map(({ id, name, code, city, floors }) => ({ id, name, code, city, floors })),
+    robots: robots.map((r) => {
+      const c = cover(r.id);
+      return { id: r.id, serialNo: r.serialNo, name: r.name, model: r.model, siteId: r.siteId, status: r.status, keenonDeviceId: r.keenonDeviceId,
+        contract: c && { type: c.type, contractNo: c.contractNo, provider: c.provider, startDate: c.startDate, endDate: c.endDate, pmVisits: c.pmVisits, pmVisitsDone: c.pmVisitsDone, scope: c.scope } };
+    }),
+    counts: { sites: sites.length, activeSites: active.length, emptySites: active.filter((x) => !withRobots.has(x.id)).length,
+      unmappedRobots: d.robots.filter((r) => r.tenantId === tenantId && !r.siteId && r.status !== 'RETIRED').length, robotsOnInactiveSites: mapped.length - robots.length },
+  };
 };
 
 mock.listAudit = (f) => mockListAudit(f, me().tenantId);

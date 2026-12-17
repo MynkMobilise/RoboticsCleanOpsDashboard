@@ -13,7 +13,7 @@ import { PHONE_RE } from '../../domain/tenancy.js';
 
 export function SitesRobots() {
   const { session } = useAuth();
-  const { toast } = useDash();
+  const { toast, reload } = useDash();
   const isAdmin = session.user.role === 'TENANT_ADMIN';
   const [sites, setSites] = useState(null);
   const [robots, setRobots] = useState(null);
@@ -45,7 +45,7 @@ export function SitesRobots() {
       const name = siteId ? sites.find((s) => s.id === siteId)?.name : null;
       toast(r.changed ? (siteId ? `${r.changed} robot${r.changed > 1 ? 's' : ''} mapped to ${name}` : `${r.changed} robot${r.changed > 1 ? 's' : ''} removed from site`) : 'Nothing changed');
       setSel(new Set());
-      await load();
+      await load(); reload();
     } catch (e) { toast(e.message); }
     setBusy(0);
   }
@@ -108,11 +108,11 @@ export function SitesRobots() {
         <DataTable cols={cols} rows={shown} className="atable" />
       </Card>
 
-      {dlg?.kind === 'site' && <SiteForm site={dlg.site} onClose={() => setDlg(null)} onSaved={async (s, isNew) => { setDlg(null); toast(isNew ? `Site ${s.name} added` : 'Site saved'); await load(); }}
+      {dlg?.kind === 'site' && <SiteForm site={dlg.site} onClose={() => setDlg(null)} onSaved={async (s, isNew) => { setDlg(null); toast(isNew ? `Site ${s.name} added` : 'Site saved'); await load(); reload(); }}
         onDelete={() => setDlg({ kind: 'deleteSite', site: dlg.site })} />}
       {dlg?.kind === 'deleteSite' && (
         <ConfirmDelete title={`Delete ${dlg.site.name}?`} action="Delete site" onClose={() => setDlg(null)}
-          onConfirm={async () => { await tenantApi.deleteSite(dlg.site.id); setDlg(null); if (filter === String(dlg.site.id)) setFilter('all'); toast(`${dlg.site.name} deleted`); await load(); }}>
+          onConfirm={async () => { await tenantApi.deleteSite(dlg.site.id); setDlg(null); if (filter === String(dlg.site.id)) setFilter('all'); toast(`${dlg.site.name} deleted`); await load(); reload(); }}>
           {dlg.site.robotCount ? `It still has ${dlg.site.robotCount} robot(s). Move them to another site or unmap them first.` : 'The site is removed. Robot history that mentions it is kept. To keep it for later, set it to Inactive instead.'}
         </ConfirmDelete>
       )}

@@ -204,14 +204,14 @@ export function Coverage() {
       </Stats>
       <div className="grid g2">
         <Card title="Coverage by floor" sub="% of planned area cleaned · click a floor">
-          <ChartBox type="bar" labels={fl.map((x) => `${x.site} ${x.building} ${x.floor}`)}
+          <ChartBox type="bar" labels={fl.map((x) => `${x.siteShort} ${x.building} ${x.floor}`)}
             datasets={[{ label: 'Coverage %', data: fl.map((x) => +fcov(x).toFixed(1)), backgroundColor: fl.map((x) => (x === f ? C.navy : C.cyan)) }]}
             opts={{ horiz: 1, max: 100, tall: 1, click: (i) => openDrawer('floor', fl[i].key) }} />
         </Card>
         <Card title="Zone coverage map" sub={f ? `${model.SB[f.site].name} · ${f.building} · ${f.label} · click a zone` : ''}>
           {f ? (
             <>
-              <Tabs value={f.key} onChange={(id) => set({ covFloor: id })} items={fl.slice(0, 12).map((x) => ({ id: x.key, label: `${S.site === 'ALL' ? x.site + ' ' : ''}${x.building} ${x.floor}` }))} />
+              <Tabs value={f.key} onChange={(id) => set({ covFloor: id })} items={fl.slice(0, 12).map((x) => ({ id: x.key, label: `${S.site === 'ALL' ? x.siteShort + ' ' : ''}${x.building} ${x.floor}` }))} />
               <FloorMap f={f} cov />
               <CoverageLegend />
             </>

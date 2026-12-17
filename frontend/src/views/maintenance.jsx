@@ -166,7 +166,7 @@ export function Contracts() {
           { h: 'Robot', f: (x) => <b>{x.r.name}</b> }, { h: 'Site', f: (x) => model.SB[x.r.site].name }, { h: 'Type', f: (x) => (x.r.amc ? x.r.amc.type : '–') },
           { h: 'Contract no.', f: (x) => (x.r.amc ? <Mono>{x.r.amc.no}</Mono> : '–') }, { h: 'Valid from', f: (x) => (x.r.amc ? fmtD(x.r.amc.start) : '–') },
           { h: 'Valid until', f: (x) => (x.r.amc ? fmtD(x.r.amc.end) : '–') }, { h: 'Days left', n: 1, f: (x) => (x.s.d == null ? '–' : x.s.d) },
-          { h: 'PM visits', n: 1, f: (x) => (x.r.amc ? x.r.amc.done + '/4' : '–') }, { h: 'Status', f: (x) => <Pill s={x.s.c}>{x.s.l}</Pill> }]} />
+          { h: 'PM visits', n: 1, f: (x) => (x.r.amc ? `${x.r.amc.done}/${x.r.amc.visits}` : '–') }, { h: 'Status', f: (x) => <Pill s={x.s.c}>{x.s.l}</Pill> }]} />
       </Card>
     </>
   );

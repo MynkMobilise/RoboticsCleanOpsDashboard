@@ -222,6 +222,22 @@ Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` ca
 | DELETE | `/api/tenant/sites/:siteId` | | `{ deleted }`; only sites with no robots |
 | GET | `/api/tenant/robots` | | `{ robots }`: only this tenant's robots |
 | POST | `/api/tenant/robots/map` | `{ robotIds: [], siteId: <id> \| null }` | `{ robots, changed }` |
+| GET | `/api/tenant/fleet` | | What the fleet dashboard is built on, see below |
+
+`GET /api/tenant/fleet` lists the active sites that have robots, the non-retired robots mapped to them, and the contract
+covering each robot today (else its latest one). `counts` tells the dashboard why it is empty when it is.
+Live status, positions, tasks and history are not stored yet: the frontend simulates them per robot
+(`planFromTenant` in `frontend/src/mock/generateFleet.js`) until Keenon telemetry is stored. `GET /api/fleet` below
+is the target shape for that later step.
+
+```jsonc
+{ "generatedAt": "…",
+  "sites": [{ "id": 2, "name": "Skyline Mall Noida", "code": null, "city": "Noida", "floors": 4 }],
+  "robots": [{ "id": 7, "serialNo": "C40-2412-101", "name": null, "model": "KLEENBOT C40", "siteId": 2, "status": "ACTIVE", "keenonDeviceId": null,
+               "contract": { "type": "AMC", "contractNo": "AMC-SKY-26-01", "provider": "…", "startDate": "2026-04-01", "endDate": "2027-03-31",
+                             "pmVisits": 4, "pmVisitsDone": 2, "scope": "…" } }],
+  "counts": { "sites": 3, "activeSites": 2, "emptySites": 1, "unmappedRobots": 1, "robotsOnInactiveSites": 0 } }
+```
 
 ```jsonc
 // Robot
