@@ -159,3 +159,13 @@ select.ainline:hover{border-color:var(--cyan)}
 .aprofile .auth-form{max-width:460px}
 .aok{background:#E8F7EF;border:1px solid #BfE6D0;color:#14714B;border-radius:8px;padding:8px 12px;font-size:13px;margin:4px 0 8px}
 .whoami a.who{color:inherit;text-decoration:none;min-width:0;flex:1;display:block}.whoami a.who:hover b{text-decoration:underline}
+/* Tenant contract cards */
+.clist{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.ccard{text-align:left;border:1px solid var(--line,#DCE5F0);border-left:4px solid var(--ok,#1FA971);border-radius:12px;padding:14px 16px;background:#fff;display:flex;flex-direction:column;gap:9px}
+.ccard.expiring{border-left-color:var(--warn,#E9A019)}.ccard.expired{border-left-color:#B9C3D1;opacity:.8}.ccard.upcoming{border-left-color:var(--blue,#3F6FB5)}
+.ccard header{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.ccard header b{font-size:14px}
+.ccard p{margin:0;font-size:13px;line-height:1.5}.ccard small{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-right:6px}
+.ccard-dates{display:flex;justify-content:space-between;gap:8px;font-size:13px}.ccard-dates em{font-style:normal;color:var(--muted)}
+.ccard-pm{display:grid;grid-template-columns:1fr auto;gap:4px 8px;font-size:13px}.ccard-pm .prog,.ccard-pm>:last-child{grid-column:1/-1}
+.ccard-robots div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{display:inline-block;padding:3px 9px;border-radius:999px;background:#EEF3F9;font-size:12px}

@@ -6,6 +6,7 @@ import { adminApi, logEvent, robotView } from '../admin/adminApi.js';
 
 import { notifyUnauthorized } from '../api/session.js';
 import { mockListAudit, withAudit } from '../mock/audit.js';
+import { contractState } from '../domain/tenancy.js';
 
 const MODE = import.meta.env.VITE_API_MODE || 'mock';
 const BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -30,6 +31,7 @@ const http = {
   listRobots: () => req('GET', '/tenant/robots'),
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
   fleet: () => req('GET', '/tenant/fleet'),
+  listContracts: () => req('GET', '/tenant/contracts'),
   listTeam: () => req('GET', '/tenant/team'),
   addTeamUser: (b) => req('POST', '/tenant/team', b),
   updateTeamUser: (id, b) => req('PATCH', `/tenant/team/${id}`, b),
@@ -126,6 +128,19 @@ const mock = {
       return { robots: rs.map((r) => robotView(d, r)), changed: changing.length };
     });
   },
+};
+
+/** Same as GET /api/tenant/contracts: the tenant's contracts, newest end date first, without value and notes. */
+mock.listContracts = async () => {
+  await wait(200);
+  const d = load(); const { tenantId } = me();
+  const contracts = (d.contracts || []).filter((c) => c.tenantId === tenantId).sort((a, b) => b.endDate.localeCompare(a.endDate) || b.id - a.id)
+    .map(({ value, notes, robotIds, ...c }) => { // eslint-disable-line no-unused-vars
+      const robots = robotIds.map((id) => d.robots.find((r) => r.id === id)).filter(Boolean).map((r) => robotView(d, r))
+        .map((r) => ({ id: r.id, serialNo: r.serialNo, name: r.name, status: r.status, site: r.site, withTenant: r.tenantId === tenantId }));
+      return { ...c, ...contractState(c), robotCount: robots.length, robots };
+    });
+  return { contracts };
 };
 
 /** Same rules as GET /api/tenant/fleet in backend/src/routes/tenantSetup.js. */

@@ -118,6 +118,7 @@ export function makeSelectors(m, S) {
   /** Contract status for a robot. */
   const cst = (r) => {
     if (!r.amc) return { k: 'none', l: 'Not covered', c: 'offline', d: null };
+    if (r.amc.start > NOW) return { k: 'none', l: 'Not started yet', c: 'offline', d: null };
     const d = Math.ceil((r.amc.end - NOW) / DAY);
     return d < 0 ? { k: 'expired', l: 'Expired', c: 'missed', d } : d <= 60 ? { k: 'soon', l: 'Expiring soon', c: 'stopped', d } : { k: 'active', l: 'Active', c: 'completed', d };
   };

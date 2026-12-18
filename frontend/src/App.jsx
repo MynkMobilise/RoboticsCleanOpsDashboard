@@ -37,7 +37,7 @@ const ROUTES = {
   team: Team, profile: Profile,
 };
 /** Pages that work without any robots; every other page needs at least one robot at an active site. */
-const SETUP = new Set(['my-sites', 'activity', 'data-map', 'team', 'profile']);
+const SETUP = new Set(['my-sites', 'activity', 'data-map', 'team', 'profile', 'contracts']);
 
 /** The same profile page inside the super admin console. */
 function AdminProfile() {

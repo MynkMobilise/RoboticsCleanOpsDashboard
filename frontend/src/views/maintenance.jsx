@@ -9,6 +9,8 @@ import { DataTable, useCsvTable } from '../components/DataTable.jsx';
 import { CompPill, ExpiryRows } from '../components/maintenance.jsx';
 import { Photo } from '../components/Photo.jsx';
 import { Card, Mono, Pill, Rows, Stat, Stats } from '../components/ui.jsx';
+import { ContractList } from './tenant/ContractList.jsx';
+import { EmptyFleet } from './tenant/EmptyFleet.jsx';
 
 export function Components() {
   const { q, openDrawer } = useDash();
@@ -126,7 +128,18 @@ export function Water() {
   );
 }
 
+/** The tenant's contracts, then per-robot cover for robots working at a site. */
 export function Contracts() {
+  const { model } = useDash();
+  return (
+    <>
+      {model.real ? <ContractList /> : null}
+      {model.ROBOTS.length ? <RobotCover /> : <EmptyFleet />}
+    </>
+  );
+}
+
+function RobotCover() {
   const { model, q, openDrawer } = useDash();
   const t = useCsvTable();
   const NOW = model.NOW, rs = q.scope(), X = rs.map((r) => ({ id: r.id, r, s: q.cst(r) })), n = (k) => X.filter((x) => x.s.k === k).length;
