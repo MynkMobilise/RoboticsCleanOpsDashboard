@@ -1,0 +1,76 @@
+// Telemetry store and the built-in simulator. Wipes robots, sites, users and tenants: ALLOW_TEST_DB_WIPE=1 npm test
+
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { prisma } from '../src/db.js';
+import { tick } from '../src/telemetry/simulator.js';
+import { addToDay, dayDate, dayKey } from '../src/telemetry/store.js';
+
+let acme, tower, mall, r1, r2, r3;
+before(async () => {
+  if (process.env.ALLOW_TEST_DB_WIPE !== '1') throw new Error('Refusing to wipe tables: set ALLOW_TEST_DB_WIPE=1 and use a throwaway DB_NAME.');
+  await prisma.contract.deleteMany(); await prisma.robotAssignment.deleteMany(); await prisma.robot.deleteMany(); await prisma.site.deleteMany();
+  await prisma.tenant.updateMany({ data: { createdById: null } });
+  await prisma.user.deleteMany(); await prisma.tenant.deleteMany();
+  acme = await prisma.tenant.create({ data: { name: 'Acme', code: 'acme' } });
+  tower = await prisma.site.create({ data: { tenantId: acme.id, name: 'Tower', floors: 2 } });
+  mall = await prisma.site.create({ data: { tenantId: acme.id, name: 'Mall', floors: 1 } });
+  r1 = await prisma.robot.create({ data: { serialNo: 'T-1', tenantId: acme.id, siteId: tower.id } });
+  r2 = await prisma.robot.create({ data: { serialNo: 'T-2', tenantId: acme.id, siteId: tower.id, status: 'MAINTENANCE' } });
+  r3 = await prisma.robot.create({ data: { serialNo: 'T-3', tenantId: acme.id } }); // not at a site
+});
+after(() => prisma.$disconnect());
+
+test('first tick places robots on placeholder maps and backfills 30 days', async () => {
+  assert.equal(await tick(5), 2, 'only robots at a site');
+  const maps = await prisma.siteMap.findMany({ where: { siteId: tower.id } });
+  assert.equal(maps.length, 2);
+  assert.ok(maps[0].zones.length >= 5);
+  const s1 = await prisma.robotState.findUnique({ where: { robotId: r1.id } });
+  const s2 = await prisma.robotState.findUnique({ where: { robotId: r2.id } });
+  assert.notEqual(s1.mapKey, s2.mapKey, 'spread over floors');
+  assert.equal(s2.status, 'offline', 'robots in maintenance are offline');
+  assert.equal(await prisma.robotState.count({ where: { robotId: r3.id } }), 0);
+  const days = await prisma.robotDailyStat.findMany({ where: { robotId: r1.id }, orderBy: { day: 'asc' } });
+  assert.ok(days.length >= 30 && days.length <= 31, `got ${days.length} days`);
+  assert.ok(days[0].completed > 0 && days[0].areaM2 > 0);
+  assert.ok(await prisma.cleaningTask.count({ where: { robotId: r1.id, status: 'upcoming' } }) >= 1);
+  assert.equal(await prisma.robotEvent.count({ where: { robotId: r1.id } }), 1);
+});
+
+test('robots run scheduled tasks to completion and the day totals grow', async () => {
+  // make a task due now, and let the robot run through it with large steps
+  await prisma.robotState.update({ where: { robotId: r1.id }, data: { status: 'idle', battery: 95 } });
+  await prisma.cleaningTask.updateMany({ where: { robotId: r1.id, status: 'upcoming' }, data: { scheduledAt: new Date(Date.now() - 1000), durationMin: 30 } });
+  const before = await prisma.robotDailyStat.findUnique({ where: { robotId_day: { robotId: r1.id, day: dayDate() } } });
+  let t = Date.now(), seen = new Set();
+  for (let i = 0; i < 40; i += 1) {
+    t += 60e3; await tick(60, new Date(t));
+    seen.add((await prisma.robotState.findUnique({ where: { robotId: r1.id } })).status);
+  }
+  assert.ok(seen.has('transit') || seen.has('cleaning'), [...seen].join());
+  assert.ok(await prisma.cleaningTask.count({ where: { robotId: r1.id, status: { in: ['completed', 'stopped'] }, startedAt: { not: null }, endedAt: { gt: new Date(Date.now()) } } }) >= 1);
+  const after = await prisma.robotDailyStat.findUnique({ where: { robotId_day: { robotId: r1.id, day: dayDate(new Date(t)) } } });
+  if (dayKey(new Date(t)) === dayKey()) assert.ok(after.runH > (before?.runH || 0));
+  assert.ok(await prisma.robotEvent.count({ where: { robotId: r1.id } }) > 2);
+});
+
+test('a robot moved to another site is docked there; unmapped robots stop', async () => {
+  await prisma.robot.update({ where: { id: r1.id }, data: { siteId: mall.id } });
+  await tick(5);
+  const s = await prisma.robotState.findUnique({ where: { robotId: r1.id } });
+  assert.equal(s.siteId, mall.id);
+  assert.match(s.mapKey, new RegExp(`^MAP-S${mall.id}-`));
+  assert.equal(s.status, 'idle');
+  assert.equal(await prisma.cleaningTask.count({ where: { robotId: r1.id, status: 'running' } }), 0);
+  await prisma.robot.update({ where: { id: r1.id }, data: { siteId: null } });
+  assert.equal(await tick(5), 1);
+});
+
+test('addToDay creates then increments a day row', async () => {
+  const day = dayDate(new Date('2026-01-05T10:00:00Z'));
+  await addToDay(r3.id, day, { completed: 1, areaM2: 100 });
+  await addToDay(r3.id, day, { completed: 2, areaM2: 50, missed: 0 });
+  const row = await prisma.robotDailyStat.findUnique({ where: { robotId_day: { robotId: r3.id, day } } });
+  assert.deepEqual([row.completed, row.areaM2, row.missed], [3, 150, 0]);
+});

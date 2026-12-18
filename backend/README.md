@@ -64,3 +64,17 @@ Changing a contract's end date re-arms the reminders. If several API servers run
 
 `ALLOW_TEST_DB_WIPE=1 npm test` runs the API tests in `test/` against the database in `DB_NAME`.
 **They wipe the `users` and `tenants` tables**, so use a throwaway database (without the flag they refuse to run).
+
+## Robot telemetry
+
+Live status, tasks, faults, daily totals and floor maps live in their own tables (`site_maps`, `robot_states`,
+`cleaning_tasks`, `robot_faults`, `robot_daily_stats`, `robot_events`). Only `src/telemetry/store.js` writes them.
+A telemetry source feeds the store every `TELEMETRY_TICK_SECONDS`:
+
+- `TELEMETRY_SOURCE=simulator` (default): `src/telemetry/simulator.js` gives every robot at an active site 30 days of
+  history and then runs it through a realistic day (tasks, charging, faults, going offline). Robots moved between sites
+  are re-docked; robots in MAINTENANCE show as offline.
+- `TELEMETRY_SOURCE=keenon`: the Keenon cloud API (step 9).
+- `TELEMETRY_SOURCE=off`: nothing is written.
+
+Days follow `TELEMETRY_TZ` (default `Asia/Kolkata`).

@@ -159,6 +159,7 @@ model Site {
 
   robots      Robot[]
   robotEvents RobotAssignment[]
+  maps        SiteMap[]
 
   @@unique([tenantId, name])
   @@map("sites")
@@ -195,6 +196,11 @@ model Robot {
 
   events    RobotAssignment[]
   contracts ContractRobot[]
+  state     RobotState?
+  tasks     CleaningTask[]
+  faults    RobotFault[]
+  daily     RobotDailyStat[]
+  log       RobotEvent[]
 
   @@index([tenantId])
   @@index([siteId])
@@ -321,4 +327,158 @@ model AuditLog {
   @@index([actorId])
   @@index([action])
   @@map("audit_logs")
+}
+
+// ---- Telemetry ---------------------------------------------------------------
+// Written only through backend/src/telemetry/store.js, by a telemetry source: the built-in simulator today,
+// the Keenon cloud API later. Screens read these tables and never care which source filled them.
+
+/// A floor map of a site. Zones are the cleaning areas drawn on it, in metres: [{ id, name, x, y, w, h, area }].
+model SiteMap {
+  id            Int      @id @default(autoincrement())
+  siteId        Int      @map("site_id")
+  site          Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  /// Keenon mapId, or MAP-S<siteId>-<n><floor> for simulated maps. Unique across all sites.
+  mapKey        String   @unique @map("map_key") @db.VarChar(64)
+  building      String   @db.VarChar(80)
+  buildingIndex Int      @default(0) @map("building_index")
+  floor         String   @db.VarChar(16)
+  label         String   @db.VarChar(80)
+  dockX         Float    @map("dock_x")
+  dockY         Float    @map("dock_y")
+  zones         Json
+  source        String   @default("simulator") @db.VarChar(16)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([siteId])
+  @@map("site_maps")
+}
+
+/// Latest known state of one robot (one row per robot), refreshed by every telemetry poll.
+model RobotState {
+  id           Int       @id @default(autoincrement())
+  robotId      Int       @unique @map("robot_id")
+  robot        Robot     @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  /// The site the robot was at when this state was written; a different site_id on the robot means it was moved.
+  siteId       Int?      @map("site_id")
+  /// cleaning | transit | idle | charging | fault | offline
+  status       String    @db.VarChar(16)
+  battery      Float
+  mapKey       String?   @map("map_key") @db.VarChar(64)
+  zoneId       String?   @map("zone_id") @db.VarChar(80)
+  x            Float     @default(0)
+  y            Float     @default(0)
+  /// Progress of the running task, 0 to 1.
+  progress     Float     @default(0)
+  /// Charging dock slot on the map.
+  slot         Int       @default(0)
+  taskId       Int?      @map("task_id")
+  faultId      Int?      @map("fault_id")
+  mode         String?   @db.VarChar(40)
+  firmware     String?   @db.VarChar(32)
+  /// Fresh water, sewage and dust bag fill, in %.
+  cleanWater   Float     @default(0) @map("clean_water")
+  dirtyWater   Float     @default(0) @map("dirty_water")
+  dust         Float     @default(0)
+  cycles       Int       @default(0)
+  lowStops     Int       @default(0) @map("low_stops")
+  /// Component counters: { side: { cleaned, used, installed }, fresh: { cleaned }, ... }
+  components   Json?
+  /// The five Keenon state fields as last reported, kept for the robot panel.
+  keenonStates Json?     @map("keenon_states")
+  /// Simulator bookkeeping (idle timers, quality factor). Unused for Keenon data.
+  sim          Json?
+  lastSeenAt   DateTime  @map("last_seen_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("robot_states")
+}
+
+/// A cleaning task (work order): scheduled, running or finished.
+model CleaningTask {
+  id          Int       @id @default(autoincrement())
+  robotId     Int       @map("robot_id")
+  robot       Robot     @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  siteId      Int?      @map("site_id")
+  /// The task id in the Keenon cloud, to update the same row on the next poll.
+  externalId  String?   @unique @map("external_id") @db.VarChar(80)
+  mapKey      String?   @map("map_key") @db.VarChar(64)
+  zoneId      String?   @map("zone_id") @db.VarChar(80)
+  mode        String?   @db.VarChar(40)
+  scheduledAt DateTime  @map("scheduled_at")
+  durationMin Int       @default(30) @map("duration_min")
+  /// upcoming | running | completed | stopped | missed
+  status      String    @db.VarChar(16)
+  reason      String?   @db.VarChar(120)
+  startedAt   DateTime? @map("started_at")
+  endedAt     DateTime? @map("ended_at")
+  areaM2      Float?    @map("area_m2")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([robotId, scheduledAt])
+  @@index([scheduledAt])
+  @@map("cleaning_tasks")
+}
+
+/// A fault the robot raised. Open until resolved.
+model RobotFault {
+  id          Int       @id @default(autoincrement())
+  robotId     Int       @map("robot_id")
+  robot       Robot     @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  code        String    @db.VarChar(16)
+  type        String    @db.VarChar(120)
+  zoneId      String?   @map("zone_id") @db.VarChar(80)
+  startedAt   DateTime  @map("started_at")
+  durationMin Int       @default(0) @map("duration_min")
+  open        Boolean   @default(false)
+  resolvedAt  DateTime? @map("resolved_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([robotId, startedAt])
+  @@index([startedAt])
+  @@map("robot_faults")
+}
+
+/// One robot's totals for one day (local calendar day). Today's row grows during the day.
+model RobotDailyStat {
+  id        Int      @id @default(autoincrement())
+  robotId   Int      @map("robot_id")
+  robot     Robot    @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  day       DateTime @db.Date
+  scheduled Int      @default(0)
+  completed Int      @default(0)
+  stopped   Int      @default(0)
+  missed    Int      @default(0)
+  areaM2    Float    @default(0) @map("area_m2")
+  /// Hours spent cleaning, charging, in fault and offline. Idle is the rest of the day.
+  runH      Float    @default(0) @map("run_h")
+  chargeH   Float    @default(0) @map("charge_h")
+  faultH    Float    @default(0) @map("fault_h")
+  offlineH  Float    @default(0) @map("offline_h")
+  /// Battery used, in % of one full charge (can pass 100).
+  batteryPct Float   @default(0) @map("battery_pct")
+  cycles    Int      @default(0)
+  lowStops  Int      @default(0) @map("low_stops")
+  waterL    Float    @default(0) @map("water_l")
+  disconnects Int    @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([robotId, day])
+  @@index([day])
+  @@map("robot_daily_stats")
+}
+
+/// Short activity messages for the live feed ("Task completed in Atrium").
+model RobotEvent {
+  id      Int      @id @default(autoincrement())
+  robotId Int      @map("robot_id")
+  robot   Robot    @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  at      DateTime
+  message String   @db.VarChar(255)
+
+  @@index([robotId, at])
+  @@index([at])
+  @@map("robot_events")
 }
