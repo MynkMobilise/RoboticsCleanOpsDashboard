@@ -12,6 +12,7 @@ import { CompBar, CompPill, CompRow, ContractMini, ExpiryRows } from '../compone
 import { Photo } from '../components/Photo.jsx';
 import { FaultRow, KV, Note, Pill, Prog, Ring, RobotRow, Rows, Section, TaskRow } from '../components/ui.jsx';
 import { KDEF } from '../views/Overview.jsx';
+import { RobotRecord } from '../views/tenant/RobotRecord.jsx';
 
 const code = (v) => <code>{v}</code>;
 
@@ -75,7 +76,7 @@ const DR = {
     const r = d.model.RB[id], a7 = d.q.sumDays([r], 0, 7);
     const ts = d.model.TASKS.filter((t) => t.rid === id).sort((a, b) => a.sched - b.sched);
     const fs = d.model.FAULTS.filter((f) => f.rid === id).sort((a, b) => a.day - b.day).slice(0, 5);
-    return [r.name, `${r.model} · ID ${r.id} · firmware ${r.fw}`, <>
+    return [r.name, `${r.model} · serial ${r.id} · firmware ${r.fw}`, <>
       <div className={`dhero st-${r.status}`}>
         <span className="rduo">
           <span className="rshow"><img src="/img/c40-front.jpg" alt="Keenon C40 robot, front view" /></span>
@@ -91,6 +92,7 @@ const DR = {
         <button className="btn pri" onClick={() => d.track(id)}>Track on map</button>
         <button className="btn" onClick={() => d.only(id)}>Filter dashboard to this robot</button>
       </div>
+      {r.dbId ? <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}><RobotRecord dbId={r.dbId} /></div> : null}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}><RobotLive r={r} d={d} /></div>
       <Section h="Position on floor map"><FloorMap f={r.floor} all hl={r.zone.id} /></Section>
       <Section h="Components and remaining life">
@@ -105,7 +107,7 @@ const DR = {
           })}
         </div>
       </Section>
-      <Section h="Maintenance contract"><ContractMini r={r} /></Section>
+      {r.dbId ? null : <Section h="Maintenance contract"><ContractMini r={r} /></Section>}
       <Section h="Last 7 days">
         <KV items={[['Utilization', fmt(a7.util, 1) + '%'], ['Area cleaned', fmt(a7.area) + ' m²'], ['Completion', fmt(a7.compRate, 1) + '%'], ['Uptime', fmt(a7.uptime, 1) + '%'],
           ['Productivity', fmt(a7.prod) + ' m²/h'], ['Tasks done', `${a7.comp}/${a7.sched}`]]} />

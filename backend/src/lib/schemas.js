@@ -205,3 +205,6 @@ export const teamUpdateBody = userUpdateBody;
 export const profileBody = z.object({ name: name(120).optional(), phone: phoneNullable });
 export const changePasswordBody = z.object({ currentPassword: z.string().min(1, 'Enter your current password.'), newPassword: password })
   .refine((b) => b.currentPassword !== b.newPassword, { message: 'Choose a password different from your current one.', path: ['newPassword'] });
+
+/** Tenant admin's friendly name for one of their robots; empty clears it. */
+export const robotNameBody = z.object({ name: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(120).nullable()) });

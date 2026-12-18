@@ -169,3 +169,7 @@ select.ainline:hover{border-color:var(--cyan)}
 .ccard-pm{display:grid;grid-template-columns:1fr auto;gap:4px 8px;font-size:13px}.ccard-pm .prog,.ccard-pm>:last-child{grid-column:1/-1}
 .ccard-robots div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chip{display:inline-block;padding:3px 9px;border-radius:999px;background:#EEF3F9;font-size:12px}
+/* Robot record in the robot panel */
+.kvlist{display:flex;flex-direction:column;gap:8px}.kvlist>div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--line,#DCE5F0);border-radius:8px;font-size:13px}
+.kvlist span{color:var(--muted);font-size:12px}
+.rname{display:flex;gap:6px;margin-bottom:10px}.rname input{flex:1;border:1px solid var(--line,#DCE5F0);border-radius:8px;padding:6px 10px;font:inherit}

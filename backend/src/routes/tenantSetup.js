@@ -6,7 +6,7 @@ import { prisma } from '../db.js';
 import { requireRole, requireUser } from '../auth.js';
 import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
-import { robotMapBody, siteBody, siteUpdateBody } from '../lib/schemas.js';
+import { robotMapBody, robotNameBody, siteBody, siteUpdateBody } from '../lib/schemas.js';
 import { CONTRACT_INCLUDE, contractView, today } from '../lib/contracts.js';
 import { audit, changes } from '../lib/audit.js';
 const serialList = (rs) => rs.length > 6 ? `${rs.slice(0, 5).map((r) => r.serialNo).join(', ')} and ${rs.length - 5} more` : rs.map((r) => r.serialNo).join(', ');
@@ -54,6 +54,42 @@ tenantRouter.patch('/sites/:siteId', adminOnly, async (req, res) => {
 tenantRouter.get('/robots', async (req, res) => {
   const robots = await prisma.robot.findMany({ where: { tenantId: req.user.tenantId }, include: ROBOT_INCLUDE, orderBy: [{ siteId: 'asc' }, { serialNo: 'asc' }] });
   res.json({ robots: robots.map(robotView) });
+});
+
+/**
+ * One robot's record for the robot panel: master data, warranty, the contracts covering it (without value)
+ * and its history while with this tenant (earlier owners are not shown).
+ */
+tenantRouter.get('/robots/:robotId', async (req, res) => {
+  const id = intParam(req.params.robotId, 'robot');
+  const tenantId = req.user.tenantId;
+  const r = await prisma.robot.findFirst({ where: { id, tenantId }, include: ROBOT_INCLUDE });
+  if (!r) throw notFound('Robot not found in your organisation.');
+  const [events, links] = await Promise.all([
+    prisma.robotAssignment.findMany({ where: { robotId: id, tenantId }, include: { site: { select: { id: true, name: true } }, byUser: { select: { id: true, name: true, role: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 }),
+    prisma.contractRobot.findMany({ where: { robotId: id, contract: { tenantId } }, include: { contract: true } }),
+  ]);
+  const t = today();
+  const contracts = links.map((l) => contractView(l.contract)).map(({ value, notes, createdBy, tenant, robots, ...c }) => c) // eslint-disable-line no-unused-vars
+    .sort((a, b) => b.endDate.localeCompare(a.endDate));
+  const warrantyDays = r.warrantyUntil ? Math.round((r.warrantyUntil - t) / 864e5) : null;
+  res.json({
+    robot: robotView(r), warrantyDays, contracts,
+    history: events.map((e) => ({ id: e.id, action: e.action, site: e.site, by: e.byUser ? { name: e.byUser.name, mobilise: e.byUser.role === 'SUPER_ADMIN' } : null, at: e.createdAt })),
+  });
+});
+
+/** Tenant admins can give a robot a friendly name (shown everywhere instead of the serial). */
+tenantRouter.patch('/robots/:robotId', adminOnly, async (req, res) => {
+  const id = intParam(req.params.robotId, 'robot');
+  const { name } = robotNameBody.parse(req.body);
+  const cur = await prisma.robot.findFirst({ where: { id, tenantId: req.user.tenantId } });
+  if (!cur) throw notFound('Robot not found in your organisation.');
+  const r = await prisma.robot.update({ where: { id }, data: { name }, include: ROBOT_INCLUDE });
+  if ((cur.name || null) !== (name || null)) {
+    await audit(req, { action: 'ROBOT_RENAMED', entityType: 'ROBOT', entityId: id, entityLabel: r.serialNo, tenantId: req.user.tenantId, details: { name: [cur.name, name] }, summary: name ? `Named ${r.serialNo} "${name}"` : `Cleared the name of ${r.serialNo}` });
+  }
+  res.json({ robot: robotView(r) });
 });
 
 /** Maps the tenant's robots to one of its sites, or unmaps them (siteId: null). */

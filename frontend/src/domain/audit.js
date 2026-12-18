@@ -6,7 +6,7 @@ export const AUDIT_ACTION = {
   TENANT_REACTIVATED: 'Tenant reactivated', TENANT_DELETED: 'Tenant deleted',
   USER_ADDED: 'User added', USER_UPDATED: 'User edited', USER_ROLE_CHANGED: 'Role changed', USER_PASSWORD_SET: 'Password set by admin',
   USER_ACTIVATED: 'User activated', USER_DEACTIVATED: 'User deactivated', USER_LINK_SENT: 'Sign-in link emailed', USER_DELETED: 'User removed', SUPER_ADMIN_ADDED: 'Super admin added', SUPER_ADMIN_REMOVED: 'Super admin removed',
-  ROBOT_ADDED: 'Robot added', ROBOTS_ADDED: 'Robots added', ROBOT_UPDATED: 'Robot edited', ROBOT_STATUS_CHANGED: 'Robot status changed',
+  ROBOT_ADDED: 'Robot added', ROBOTS_ADDED: 'Robots added', ROBOT_UPDATED: 'Robot edited', ROBOT_RENAMED: 'Robot renamed', ROBOT_STATUS_CHANGED: 'Robot status changed',
   ROBOTS_ASSIGNED: 'Robots given to tenant', ROBOTS_UNASSIGNED: 'Robots back to stock', ROBOT_DELETED: 'Robot deleted',
   SITE_ADDED: 'Site added', SITE_UPDATED: 'Site edited', SITE_DELETED: 'Site deleted', ROBOTS_MAPPED: 'Robots mapped to site', ROBOTS_UNMAPPED: 'Robots removed from site',
   CONTRACT_ADDED: 'Contract added', CONTRACT_UPDATED: 'Contract edited', CONTRACT_DELETED: 'Contract deleted', CONTRACT_REMINDER_SENT: 'Expiry reminder emailed',

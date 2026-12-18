@@ -223,6 +223,8 @@ Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` ca
 | GET | `/api/tenant/robots` | | `{ robots }`: only this tenant's robots |
 | POST | `/api/tenant/robots/map` | `{ robotIds: [], siteId: <id> \| null }` | `{ robots, changed }` |
 | GET | `/api/tenant/fleet` | | What the fleet dashboard is built on, see below |
+| GET | `/api/tenant/robots/:robotId` | | `{ robot, warrantyDays, contracts, history }`: contracts without value; history only while with this tenant |
+| PATCH | `/api/tenant/robots/:robotId` | `{ name }` (admin; empty clears) | `{ robot }` |
 
 `GET /api/tenant/fleet` lists the active sites that have robots, the non-retired robots mapped to them, and the contract
 covering each robot today (else its latest one). `counts` tells the dashboard why it is empty when it is.

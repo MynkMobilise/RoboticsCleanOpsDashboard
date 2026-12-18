@@ -32,6 +32,8 @@ const http = {
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
   fleet: () => req('GET', '/tenant/fleet'),
   listContracts: () => req('GET', '/tenant/contracts'),
+  getRobot: (id) => req('GET', `/tenant/robots/${id}`),
+  renameRobot: (id, name) => req('PATCH', `/tenant/robots/${id}`, { name }),
   listTeam: () => req('GET', '/tenant/team'),
   addTeamUser: (b) => req('POST', '/tenant/team', b),
   updateTeamUser: (id, b) => req('PATCH', `/tenant/team/${id}`, b),
@@ -141,6 +143,30 @@ mock.listContracts = async () => {
       return { ...c, ...contractState(c), robotCount: robots.length, robots };
     });
   return { contracts };
+};
+
+/** Same as GET /api/tenant/robots/:id. */
+mock.getRobot = async (id) => {
+  await wait(200);
+  const d = load(); const { tenantId } = me();
+  const r = d.robots.find((x) => x.id === Number(id) && x.tenantId === tenantId);
+  if (!r) throw new ApiError(404, 'Robot not found in your organisation.');
+  const contracts = (d.contracts || []).filter((c) => c.tenantId === tenantId && c.robotIds.includes(r.id))
+    .map(({ value, notes, robotIds, ...c }) => ({ ...c, ...contractState(c) })).sort((a, b) => b.endDate.localeCompare(a.endDate)); // eslint-disable-line no-unused-vars
+  const history = d.robotEvents.filter((e) => e.robotId === r.id && e.tenantId === tenantId).reverse()
+    .map((e) => ({ id: e.id, action: e.action, site: d.sites.find((x) => x.id === e.siteId) || null, by: null, at: e.createdAt }));
+  const warrantyDays = r.warrantyUntil ? Math.round((new Date(`${r.warrantyUntil}T00:00:00Z`) - new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)) / 864e5) : null;
+  return { robot: robotView(d, r), warrantyDays, contracts, history };
+};
+mock.renameRobot = async (id, name) => {
+  await wait();
+  const { tenantId } = guardAdmin();
+  return tx((d, { now }) => {
+    const r = d.robots.find((x) => x.id === Number(id) && x.tenantId === tenantId);
+    if (!r) throw new ApiError(404, 'Robot not found in your organisation.');
+    r.name = clean(name); r.updatedAt = now;
+    return { robot: robotView(d, r) };
+  });
 };
 
 /** Same rules as GET /api/tenant/fleet in backend/src/routes/tenantSetup.js. */

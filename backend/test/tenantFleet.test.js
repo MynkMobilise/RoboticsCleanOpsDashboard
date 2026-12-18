@@ -86,3 +86,22 @@ test('fleet lists only mapped, non-retired robots at active sites, with today\'s
   const b = (await call('bo', 'GET', '/tenant/fleet')).body;
   assert.deepEqual([b.sites.length, b.robots.length, b.counts.unmappedRobots], [0, 0, 1]);
 });
+
+test('robot record: master data, contracts without value, own history only; admins can rename', async () => {
+  const r = await prisma.robot.findUnique({ where: { serialNo: 'C40-1' } });
+  await prisma.robotAssignment.create({ data: { robotId: r.id, action: 'ASSIGNED_TENANT', tenantId: beta.id } }); // an earlier owner
+  await prisma.robotAssignment.create({ data: { robotId: r.id, action: 'MAPPED_SITE', tenantId: acme.id, siteId: r.siteId } });
+  const d = await call('ravi', 'GET', `/tenant/robots/${r.id}`);
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(d.body.robot.serialNo, 'C40-1');
+  assert.deepEqual(d.body.contracts.map((c) => [c.contractNo, c.state]), [['CMC-NOW', 'ACTIVE'], ['AMC-OLD', 'EXPIRED']]);
+  assert.equal('value' in d.body.contracts[0], false);
+  assert.deepEqual(d.body.history.map((h) => h.action), ['MAPPED_SITE']);
+  assert.equal((await call('bo', 'GET', `/tenant/robots/${r.id}`)).status, 404);
+
+  assert.equal((await call('ravi', 'PATCH', `/tenant/robots/${r.id}`, { name: 'Nope' })).status, 403);
+  const n = await call('priya', 'PATCH', `/tenant/robots/${r.id}`, { name: '  Atrium scrubber ' });
+  assert.equal(n.body.robot.name, 'Atrium scrubber');
+  assert.equal((await call('priya', 'PATCH', `/tenant/robots/${r.id}`, { name: '' })).body.robot.name, null);
+  assert.equal(await prisma.auditLog.count({ where: { action: 'ROBOT_RENAMED', entityId: r.id } }), 2);
+});
