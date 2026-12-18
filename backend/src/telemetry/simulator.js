@@ -114,7 +114,7 @@ export async function seedRobot(r, now = new Date()) {
 /** The robot was moved to another site: dock it there and replan. */
 async function relocate(r, st, now) {
   const { map, slot } = await placeOn(r.site, r.id);
-  if (st.taskId) await S.saveTask({ status: 'stopped', reason: 'Robot moved to another site', endedAt: now }, st.taskId);
+  await prisma.cleaningTask.updateMany({ where: { robotId: r.id, status: 'running' }, data: { status: 'stopped', reason: 'Robot moved to another site', endedAt: now } });
   await prisma.cleaningTask.deleteMany({ where: { robotId: r.id, status: 'upcoming' } });
   const d = dockPos(map, slot);
   await S.updateState(r.id, { siteId: r.siteId, status: 'idle', mapKey: map.mapKey, zoneId: map.zones[0].id, x: d.x, y: d.y, slot, progress: 0, taskId: null, lastSeenAt: now });

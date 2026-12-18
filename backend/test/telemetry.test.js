@@ -74,3 +74,28 @@ test('addToDay creates then increments a day row', async () => {
   const row = await prisma.robotDailyStat.findUnique({ where: { robotId_day: { robotId: r3.id, day } } });
   assert.deepEqual([row.completed, row.areaM2, row.missed], [3, 150, 0]);
 });
+
+test('CSV exports cover the tenant only, with a date range', async () => {
+  const { createApp } = await import('../src/app.js');
+  const { hashPassword } = await import('../src/auth.js');
+  await prisma.user.create({ data: { email: 'ops@acme.test', name: 'Ops', role: 'TENANT_USER', tenantId: acme.id, passwordHash: await hashPassword('secret123') } });
+  const server = createApp().listen(0), base = `http://localhost:${server.address().port}/api`;
+  try {
+    const login = await fetch(`${base}/auth/tenant/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'ops@acme.test', password: 'secret123' }) });
+    const Cookie = login.headers.get('set-cookie').split(';')[0];
+    const get = (p) => fetch(base + p, { headers: { Cookie } });
+    const d = await get('/tenant/reports/daily.csv');
+    assert.equal(d.status, 200);
+    assert.match(d.headers.get('content-disposition'), /daily-robot-stats_\d{4}-\d{2}-\d{2}_to_/);
+    const lines = (await d.text()).trim().split('\r\n');
+    assert.match(lines[0], /^\ufeff?Date,Robot,Serial no\.,Site/);
+    assert.ok(lines.length > 30, `rows: ${lines.length}`);
+    assert.ok(lines.slice(1).every((l) => /,T-[12],/.test(l)));
+    const t = await (await get('/tenant/reports/tasks.csv')).text();
+    assert.match(t, /Work order,Robot/);
+    assert.ok(t.split('\r\n').length > 2);
+    assert.equal((await get('/tenant/reports/faults.csv')).status, 200);
+    assert.equal((await get('/tenant/reports/daily.csv?from=2026-05-01&to=2026-04-01')).status, 400);
+    assert.equal((await get('/tenant/reports/daily.csv?from=2024-01-01&to=2026-04-01')).status, 400);
+  } finally { server.close(); }
+});

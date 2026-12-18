@@ -28,18 +28,31 @@ export function DataTable({ cols, rows, onRow, className, tableRef }) {
   );
 }
 
-/** Copies the rendered table text as CSV. */
+/** The rendered table as CSV text (what the user sees, in the current filters). */
+function tableCsv(t) {
+  const q = (v) => { const s = String(v).trim(); return '"' + (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"'; };
+  return [...t.rows].map((tr) => [...tr.cells].map((c) => q(c.textContent)).join(',')).join('\r\n');
+}
+
+/** Copy the table as CSV, or download it as a .csv file named after the page and today's date. */
 export function CsvButton({ tableRef }) {
   const { toast } = useDash();
   const copy = () => {
     const t = tableRef.current;
     if (!t) return;
-    const q = (v) => '"' + String(v).replace(/"/g, '""').trim() + '"';
-    const txt = [...t.rows].map((tr) => [...tr.cells].map((c) => q(c.textContent)).join(',')).join('\n');
-    try { navigator.clipboard.writeText(txt).then(() => toast('Table copied as CSV'), () => toast('Copy was blocked by the browser')); }
+    try { navigator.clipboard.writeText(tableCsv(t)).then(() => toast('Table copied as CSV'), () => toast('Copy was blocked by the browser')); }
     catch { toast('Copy was blocked by the browser'); }
   };
-  return <button className="btn" onClick={copy}>Copy as CSV</button>;
+  const download = () => {
+    const t = tableRef.current;
+    if (!t) return;
+    const name = (document.title.split('·')[0].trim() || 'table').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + tableCsv(t) + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${name}_${new Date().toISOString().slice(0, 10)}.csv` });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return <span className="csvacts"><button className="btn" onClick={download}>Download CSV</button><button className="btn" onClick={copy}>Copy</button></span>;
 }
 
 /** Card-friendly pairing: returns [tableElement, csvButton]. */

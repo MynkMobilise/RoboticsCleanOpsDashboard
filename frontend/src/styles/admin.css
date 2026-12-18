@@ -173,3 +173,11 @@ select.ainline:hover{border-color:var(--cyan)}
 .kvlist{display:flex;flex-direction:column;gap:8px}.kvlist>div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--line,#DCE5F0);border-radius:8px;font-size:13px}
 .kvlist span{color:var(--muted);font-size:12px}
 .rname{display:flex;gap:6px;margin-bottom:10px}.rname input{flex:1;border:1px solid var(--line,#DCE5F0);border-radius:8px;padding:6px 10px;font:inherit}
+.csvacts{display:inline-flex;gap:6px}
+/* Data export page */
+.exgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.excard{border:1px solid var(--line,#DCE5F0);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:#fff;text-align:left}
+.excard p{margin:0;font-size:13px;color:var(--muted);line-height:1.5;flex:1}
+.exfilters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:16px}
+.exfilters label{display:flex;flex-direction:column;gap:4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.exfilters input,.exfilters select{border:1px solid var(--line,#DCE5F0);border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0;color:inherit;background:#fff}

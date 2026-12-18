@@ -1,3 +1,4 @@
+import { tenantReportsRouter } from './routes/tenantReports.js';
 // Express app (no listen), so tests can mount it.
 
 import { tenantTeamRouter } from './routes/tenantTeam.js';
@@ -45,6 +46,7 @@ export function createApp() {
   app.use('/api/admin/mail', adminMailRouter);
   app.use('/api/tenant/audit', tenantAuditRouter);
   app.use('/api/tenant/team', tenantTeamRouter);
+  app.use('/api/tenant/reports', tenantReportsRouter);
   app.use('/api/tenant', tenantRouter);
   app.use('/api', () => { throw notFound('No such API route.'); });
   app.use(errorHandler);

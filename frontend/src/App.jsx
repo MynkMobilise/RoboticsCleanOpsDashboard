@@ -27,6 +27,7 @@ import { SitesRobots } from './views/setup/SitesRobots.jsx';
 import { EmptyFleet } from './views/tenant/EmptyFleet.jsx';
 import { Team } from './views/tenant/Team.jsx';
 import { Profile } from './views/tenant/Profile.jsx';
+import { DataExport } from './views/tenant/DataExport.jsx';
 import { usePage } from './admin/AdminLayout.jsx';
 
 const ROUTES = {
@@ -34,7 +35,7 @@ const ROUTES = {
   'rep-utilization': R.Utilization, 'rep-cleaning': R.Cleaning, 'rep-tasks': R.Tasks, 'rep-battery': R.Battery, 'rep-uptime': R.Uptime,
   'rep-faults': R.Faults, 'rep-coverage': R.Coverage, 'rep-robots': R.Robots, 'rep-schedule': R.Schedule,
   components: Components, water: Water, contracts: Contracts, 'data-map': DataMap, 'my-sites': SitesRobots, activity: ActivityLog,
-  team: Team, profile: Profile,
+  team: Team, profile: Profile, 'rep-export': DataExport,
 };
 /** Pages that work without any robots; every other page needs at least one robot at an active site. */
 const SETUP = new Set(['my-sites', 'activity', 'data-map', 'team', 'profile', 'contracts']);

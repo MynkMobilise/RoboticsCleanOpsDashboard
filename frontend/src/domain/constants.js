@@ -72,6 +72,7 @@ export const NAV = [
     ['rep-coverage', 'Floor-wise coverage', 'Cleaning coverage by floor and zone', 'layers'],
     ['rep-robots', 'Robot-wise performance', 'Scorecard for each robot', 'medal'],
     ['rep-schedule', 'Scheduled vs completed', 'Plan against actual execution', 'calendar'],
+    ['rep-export', 'Download data', 'Daily stats, tasks and faults as CSV for any period', 'download'],
   ]],
   ['Maintenance', [
     ['components', 'Component lifecycle', 'Remaining life of every robot part', 'tool'],

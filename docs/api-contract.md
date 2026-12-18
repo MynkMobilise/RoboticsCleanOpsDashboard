@@ -245,6 +245,17 @@ the snapshot's, the browser reloads the snapshot (a robot was added, moved, rena
   "assignedAt": "…", "createdAt": "…", "updatedAt": "…" }
 ```
 
+## Report downloads (tenant)
+
+Everyone in the tenant. CSV with a UTF-8 BOM (opens cleanly in Excel), `Content-Disposition: attachment`.
+Query: `from`, `to` (YYYY-MM-DD, default the last 30 days, at most a year), `site` (site id, optional). Days and times follow `TELEMETRY_TZ`.
+Cells starting with `= + - @` are prefixed with `'` so spreadsheets don't run them as formulas.
+
+| GET | `/api/tenant/reports/daily.csv` | One row per robot per day |
+|---|---|---|
+| GET | `/api/tenant/reports/tasks.csv` | Every cleaning task |
+| GET | `/api/tenant/reports/faults.csv` | Every fault with downtime |
+
 ## Team (tenant admin)
 
 `TENANT_ADMIN` only (403 otherwise), always scoped to their own organisation. Same rules as the super admin's tenant-user
