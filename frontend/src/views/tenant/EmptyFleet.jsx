@@ -12,10 +12,14 @@ export function EmptyFleet() {
   const { session } = useAuth();
   const { model } = useDash();
   const isAdmin = session.user.role === 'TENANT_ADMIN';
-  const c = model.counts || { sites: 0, activeSites: 0, emptySites: 0, unmappedRobots: 0, robotsOnInactiveSites: 0 };
+  const c = model.counts || { sites: 0, activeSites: 0, emptySites: 0, unmappedRobots: 0, robotsOnInactiveSites: 0, awaitingData: 0 };
 
   let title, text, step;
-  if (!c.unmappedRobots && !c.robotsOnInactiveSites) {
+  if (c.awaitingData) {
+    title = 'Waiting for the first data from your robots';
+    text = `${plural(c.awaitingData, 'robot')} ${c.awaitingData === 1 ? 'is' : 'are'} mapped to a site but no status has come in yet. This usually takes a few seconds; refresh the page in a moment.`;
+    step = null;
+  } else if (!c.unmappedRobots && !c.robotsOnInactiveSites) {
     title = 'No robots yet';
     text = 'Mobilise has not given your organisation any robots yet. Once they do, map each robot to a site and it shows up here.';
     step = isAdmin && !c.sites ? 'Meanwhile you can add your sites.' : null;

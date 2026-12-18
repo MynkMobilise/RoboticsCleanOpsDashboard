@@ -222,24 +222,20 @@ Tenant session required. Everyone in the tenant can read; only `TENANT_ADMIN` ca
 | DELETE | `/api/tenant/sites/:siteId` | | `{ deleted }`; only sites with no robots |
 | GET | `/api/tenant/robots` | | `{ robots }`: only this tenant's robots |
 | POST | `/api/tenant/robots/map` | `{ robotIds: [], siteId: <id> \| null }` | `{ robots, changed }` |
-| GET | `/api/tenant/fleet` | | What the fleet dashboard is built on, see below |
+| GET | `/api/tenant/fleet` | | Dashboard snapshot from stored telemetry, see below |
+| GET | `/api/tenant/fleet/live?since=` | | Changes since the last poll |
 | GET | `/api/tenant/robots/:robotId` | | `{ robot, warrantyDays, contracts, history }`: contracts without value; history only while with this tenant |
 | PATCH | `/api/tenant/robots/:robotId` | `{ name }` (admin; empty clears) | `{ robot }` |
 
-`GET /api/tenant/fleet` lists the active sites that have robots, the non-retired robots mapped to them, and the contract
-covering each robot today (else its latest one). `counts` tells the dashboard why it is empty when it is.
-Live status, positions, tasks and history are not stored yet: the frontend simulates them per robot
-(`planFromTenant` in `frontend/src/mock/generateFleet.js`) until Keenon telemetry is stored. `GET /api/fleet` below
-is the target shape for that later step.
+`GET /api/tenant/fleet` returns the dashboard snapshot in the `GET /api/fleet` shape at the top of this file, built from
+stored telemetry (`backend/src/lib/fleetSnapshot.js`) for the tenant's robots at active sites. Ids: sites `S<id>`, robots by
+serial number (`dbId` is the database id), tasks `T<id>`, faults `F<id>`. Extra fields: `real: true`, `telemetry`
+(`simulator` or `keenon`), `fleetKey`, robot `maintenance`, and `counts` (why the dashboard is empty, including
+`awaitingData` for robots with no telemetry yet).
 
-```jsonc
-{ "generatedAt": "…",
-  "sites": [{ "id": 2, "name": "Skyline Mall Noida", "code": null, "city": "Noida", "floors": 4 }],
-  "robots": [{ "id": 7, "serialNo": "C40-2412-101", "name": null, "model": "KLEENBOT C40", "siteId": 2, "status": "ACTIVE", "keenonDeviceId": null,
-               "contract": { "type": "AMC", "contractNo": "AMC-SKY-26-01", "provider": "…", "startDate": "2026-04-01", "endDate": "2027-03-31",
-                             "pmVisits": 4, "pmVisitsDone": 2, "scope": "…" } }],
-  "counts": { "sites": 3, "activeSites": 2, "emptySites": 1, "unmappedRobots": 1, "robotsOnInactiveSites": 0 } }
-```
+`GET /api/tenant/fleet/live?since=<ISO>` returns `{ at, fleetKey, robots, tasks, faults, events }`: every robot's state and
+the tasks, faults and events changed since `since`. Pass the previous `at` as the next `since`. When `fleetKey` differs from
+the snapshot's, the browser reloads the snapshot (a robot was added, moved, renamed or unmapped).
 
 ```jsonc
 // Robot

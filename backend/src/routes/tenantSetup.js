@@ -9,6 +9,7 @@ import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
 import { robotMapBody, robotNameBody, siteBody, siteUpdateBody } from '../lib/schemas.js';
 import { CONTRACT_INCLUDE, contractView, today } from '../lib/contracts.js';
 import { audit, changes } from '../lib/audit.js';
+import { fleetLive, fleetSnapshot } from '../lib/fleetSnapshot.js';
 const serialList = (rs) => rs.length > 6 ? `${rs.slice(0, 5).map((r) => r.serialNo).join(', ')} and ${rs.length - 5} more` : rs.map((r) => r.serialNo).join(', ');
 
 
@@ -143,42 +144,12 @@ tenantRouter.get('/contracts', async (req, res) => {
   res.json({ contracts: rows.map((c) => { const { value, notes, createdBy, ...v } = contractView(c); return v; }) }); // eslint-disable-line no-unused-vars
 });
 
-/**
- * The tenant's fleet as the dashboard sees it: active sites that have robots, the robots working there
- * (retired ones left out) and the contract that covers each robot today. Live telemetry is not stored yet,
- * so the dashboard simulates it per robot until the Keenon feed is connected.
- */
+/** The fleet dashboard's data, built from stored telemetry (lib/fleetSnapshot.js). */
 tenantRouter.get('/fleet', async (req, res) => {
-  const tenantId = req.user.tenantId;
-  const [sites, robots, contracts, unmapped] = await Promise.all([
-    prisma.site.findMany({ where: { tenantId }, orderBy: { name: 'asc' } }),
-    prisma.robot.findMany({ where: { tenantId, siteId: { not: null }, status: { not: 'RETIRED' } }, orderBy: { serialNo: 'asc' } }),
-    prisma.contract.findMany({ where: { tenantId }, include: { robots: { select: { robotId: true } } }, orderBy: [{ startDate: 'desc' }, { id: 'desc' }] }),
-    prisma.robot.count({ where: { tenantId, siteId: null, status: { not: 'RETIRED' } } }),
-  ]);
-  const t = today();
-  const day = (d) => d.toISOString().slice(0, 10);
-  // The contract in force today, else the latest one, for each robot.
-  const cover = {};
-  for (const c of contracts) {
-    for (const { robotId } of c.robots) {
-      const cur = cover[robotId];
-      const live = c.startDate <= t && c.endDate >= t;
-      if (!cur || (live && !(cur.startDate <= t && cur.endDate >= t))) cover[robotId] = c;
-    }
-  }
-  const active = sites.filter((s) => s.status === 'ACTIVE');
-  const withRobots = new Set(robots.map((r) => r.siteId));
-  res.json({
-    generatedAt: new Date(),
-    sites: active.filter((s) => withRobots.has(s.id)).map((s) => ({ id: s.id, name: s.name, code: s.code, city: s.city, floors: s.floors })),
-    robots: robots.filter((r) => active.some((s) => s.id === r.siteId)).map((r) => {
-      const c = cover[r.id];
-      return {
-        id: r.id, serialNo: r.serialNo, name: r.name, model: r.model, siteId: r.siteId, status: r.status, keenonDeviceId: r.keenonDeviceId,
-        contract: c ? { type: c.type, contractNo: c.contractNo, provider: c.provider, startDate: day(c.startDate), endDate: day(c.endDate), pmVisits: c.pmVisits, pmVisitsDone: c.pmVisitsDone, scope: c.scope } : null,
-      };
-    }),
-    counts: { sites: sites.length, activeSites: active.length, emptySites: active.filter((s) => !withRobots.has(s.id)).length, unmappedRobots: unmapped, robotsOnInactiveSites: robots.filter((r) => !active.some((s) => s.id === r.siteId)).length },
-  });
+  res.json(await fleetSnapshot(req.user.tenantId));
+});
+
+/** Polled every few seconds while the dashboard is live: what changed since ?since=<ISO time>. */
+tenantRouter.get('/fleet/live', async (req, res) => {
+  res.json(await fleetLive(req.user.tenantId, req.query.since ? new Date(String(req.query.since)) : null));
 });

@@ -31,6 +31,7 @@ const http = {
   listRobots: () => req('GET', '/tenant/robots'),
   mapRobots: (robotIds, siteId) => req('POST', '/tenant/robots/map', { robotIds, siteId }),
   fleet: () => req('GET', '/tenant/fleet'),
+  fleetLive: (since) => req('GET', `/tenant/fleet/live?since=${encodeURIComponent(since)}`),
   listContracts: () => req('GET', '/tenant/contracts'),
   getRobot: (id) => req('GET', `/tenant/robots/${id}`),
   renameRobot: (id, name) => req('PATCH', `/tenant/robots/${id}`, { name }),

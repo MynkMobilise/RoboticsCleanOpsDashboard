@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { hashPassword } from '../src/auth.js';
+import { tick } from '../src/telemetry/simulator.js';
 
 let server, base;
 const jars = {};
@@ -47,7 +48,7 @@ test('a new tenant gets an empty fleet with counts that explain why', async () =
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.sites, []);
   assert.deepEqual(r.body.robots, []);
-  assert.deepEqual(r.body.counts, { sites: 0, activeSites: 0, emptySites: 0, unmappedRobots: 0, robotsOnInactiveSites: 0 });
+  assert.deepEqual(r.body.counts, { sites: 0, activeSites: 0, emptySites: 0, unmappedRobots: 0, robotsOnInactiveSites: 0, awaitingData: 0 });
   assert.equal((await call('root', 'GET', '/tenant/fleet')).status, 403, 'super admins use their own console');
 });
 
@@ -71,16 +72,33 @@ test('fleet lists only mapped, non-retired robots at active sites, with today\'s
   assert.equal((await c({ type: 'AMC', contractNo: 'AMC-OLD', startDate: iso(-500), endDate: iso(-135), robotIds: [r1.id] })).status, 201);
   assert.equal((await c({ type: 'CMC', contractNo: 'CMC-NOW', pmVisits: 6, robotIds: [r1.id, r3.id] })).status, 201);
 
-  const f = (await call('ravi', 'GET', '/tenant/fleet')).body;
-  assert.deepEqual(f.sites.map((s) => [s.name, s.floors]), [['Mall B', null], ['Tower A', 12]]);
-  assert.deepEqual(f.robots.map((r) => [r.serialNo, r.status, r.contract?.contractNo ?? null]), [
-    ['C40-1', 'ACTIVE', 'CMC-NOW'], ['C40-2', 'MAINTENANCE', null], ['C40-3', 'ACTIVE', 'CMC-NOW'],
-  ]);
+  // mapped robots wait for their first telemetry
+  let f = (await call('ravi', 'GET', '/tenant/fleet')).body;
+  assert.equal(f.robots.length, 0);
+  assert.equal(f.counts.awaitingData, 3);
+  await tick(5);
+
+  f = (await call('ravi', 'GET', '/tenant/fleet')).body;
+  assert.equal(f.real, true);
+  assert.deepEqual(f.sites.map((s) => s.name), ['Mall B', 'Tower A']);
+  assert.deepEqual(f.robots.map((r) => [r.id, r.maintenance, r.amc?.no ?? null]), [['C40-1', false, 'CMC-NOW'], ['C40-2', true, null], ['C40-3', false, 'CMC-NOW']]);
   assert.equal(f.robots[0].name, 'Lobby bot');
-  assert.equal(f.robots[0].contract.pmVisits, 6);
-  assert.equal(f.robots[0].contract.startDate, iso(-30));
-  assert.equal('value' in f.robots[0].contract, false, 'contract value stays with Mobilise');
-  assert.deepEqual(f.counts, { sites: 4, activeSites: 3, emptySites: 1, unmappedRobots: 1, robotsOnInactiveSites: 1 });
+  assert.equal(f.robots[0].amc.visits, 6);
+  assert.equal(f.robots[1].status, 'offline');
+  assert.equal('value' in f.robots[0].amc, false, 'contract value stays with Mobilise');
+  const zones = new Set(f.floors.flatMap((x) => x.zones.map((z) => z.id)));
+  assert.ok(f.robots.every((r) => f.floors.some((x) => x.key === r.floorKey) && zones.has(r.zoneId)));
+  assert.ok(f.tasks.length && f.tasks.every((t) => zones.has(t.zoneId)));
+  assert.ok(f.faults.every((x) => zones.has(x.zoneId)));
+  assert.equal(f.history['C40-1'].length, 30);
+  assert.ok(f.history['C40-1'][1].comp > 0);
+  assert.ok(f.events.length >= 3);
+  assert.deepEqual(f.counts, { sites: 4, activeSites: 3, emptySites: 1, unmappedRobots: 1, robotsOnInactiveSites: 1, awaitingData: 0 });
+
+  const live = (await call('ravi', 'GET', `/tenant/fleet/live?since=${new Date(Date.now() - 60e3).toISOString()}`)).body;
+  assert.equal(live.fleetKey, f.fleetKey);
+  assert.equal(live.robots.length, 3);
+  assert.ok(live.events.length >= 3);
 
   // the other tenant sees none of it
   const b = (await call('bo', 'GET', '/tenant/fleet')).body;

@@ -31,7 +31,7 @@ function Hero() {
     <section className="hero">
       <div className="hbot"><span className="rshow"><img src="/img/c40-angle.jpg" alt="Keenon C40 robot, three-quarter view" /></span></div>
       <div className="htxt">
-        <span className="eyebrow"><i />Robotic operations centre · {model.sample ? 'simulated telemetry' : 'live telemetry'}</span>
+        <span className="eyebrow"><i />Robotic operations centre · {model.simulated ? 'simulated telemetry' : 'live telemetry'}</span>
         <h2>{S.robot !== 'ALL' ? model.RB[S.robot].name : S.site === 'ALL' ? 'All sites, one fleet' : model.SB[S.site].name}</h2>
         <p>{rs.length} KLEENBOT C40 unit{rs.length === 1 ? '' : 's'} covering {fmt(area)} m² of mapped floor</p>
         <div className="hchips">

@@ -94,9 +94,17 @@ export async function seedRobot(r, now = new Date()) {
     comps[c.k] = o;
   }
   const maint = r.status === 'MAINTENANCE', d = dockPos(map, slot);
+  // about half the fleet is mid-task when first seen, so a new dashboard is not all parked robots
+  let status = maint ? 'offline' : rnd() < 0.5 ? 'idle' : 'charging', running = null, progress = 0, pos = d;
+  if (!maint && rnd() < 0.5) {
+    progress = 0.1 + rnd() * 0.5;
+    running = await S.saveTask(newTask(r, map, new Date(now.getTime() - 10 * MIN), { status: 'running', startedAt: new Date(now.getTime() - 10 * MIN) }));
+    await S.addToDay(r.id, today, { scheduled: 1 });
+    status = 'cleaning'; pos = cleanPos(map.zones.find((z) => z.id === running.zoneId), progress);
+  }
   await S.saveState(r.id, {
-    siteId: r.siteId, status: maint ? 'offline' : rnd() < 0.5 ? 'idle' : 'charging', battery: 40 + rnd() * 55, mapKey: map.mapKey, zoneId: map.zones[0].id, x: d.x, y: d.y,
-    progress: 0, slot, taskId: null, faultId: null, mode: pick(MODES), firmware: `v2.${3 + Math.floor(rnd() * 3)}.${Math.floor(rnd() * 9)}`,
+    siteId: r.siteId, status, battery: 40 + rnd() * 55, mapKey: map.mapKey, zoneId: running?.zoneId || map.zones[0].id, x: pos.x, y: pos.y,
+    progress, slot, taskId: running?.id || null, faultId: null, mode: pick(MODES), firmware: `v2.${3 + Math.floor(rnd() * 3)}.${Math.floor(rnd() * 9)}`,
     cleanWater: 60 + rnd() * 40, dirtyWater: rnd() * 30, dust: 10 + rnd() * 70, cycles: 120 + Math.floor(rnd() * 380), lowStops: Math.floor(rnd() * 6),
     components: comps, sim: { q, day: S.dayKey(now), offlineUntil: null, faultUntil: null }, lastSeenAt: maint ? new Date(now.getTime() - DAY) : now,
   });

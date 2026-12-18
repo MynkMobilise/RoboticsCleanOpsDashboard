@@ -43,6 +43,7 @@ export function DashboardProvider({ children }) {
     } catch (e) { console.warn('Fleet reload failed', e); }
   }, []);
 
+  const reloadRef = useRef();
   const liveRef = useRef(S.live);
   liveRef.current = S.live;
   useEffect(() => {
@@ -51,7 +52,7 @@ export function DashboardProvider({ children }) {
     const id = setInterval(async () => {
       if (liveRef.current && !busy) {
         busy = true;
-        try { await refreshLive(model); } catch (e) { console.warn('Live update failed', e); }
+        try { if ((await refreshLive(model)) === 'reload') await reloadRef.current(); } catch (e) { console.warn('Live update failed', e); }
         busy = false;
       }
       setTick((t) => t + 1);
@@ -59,6 +60,7 @@ export function DashboardProvider({ children }) {
     return () => clearInterval(id);
   }, [model]);
 
+  reloadRef.current = reload;
   const set = useCallback((patch) => setS((s) => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch) })), []);
   const toast = useCallback((msg) => {
     setToastMsg(msg);
