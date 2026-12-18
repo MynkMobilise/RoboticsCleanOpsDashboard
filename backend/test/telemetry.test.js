@@ -99,3 +99,44 @@ test('CSV exports cover the tenant only, with a date range', async () => {
     assert.equal((await get('/tenant/reports/daily.csv?from=2024-01-01&to=2026-04-01')).status, 400);
   } finally { server.close(); }
 });
+
+test('upkeep resets parts and tanks, is logged, and days roll the counters', async () => {
+  const { createApp } = await import('../src/app.js');
+  const server = createApp().listen(0), base = `http://localhost:${server.address().port}/api`;
+  try {
+    const login = await fetch(`${base}/auth/tenant/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'ops@acme.test', password: 'secret123' }) });
+    const Cookie = login.headers.get('set-cookie').split(';')[0];
+    const post = (p, b) => fetch(base + p, { method: 'POST', headers: { Cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    await prisma.robotState.update({ where: { robotId: r1.id }, data: { dust: 90, dirtyWater: 70, components: { side: { cleaned: 9, used: 190, installed: 40 }, dustbag: { cleaned: 3 } } } });
+
+    let res = await post(`/tenant/robots/${r1.id}/maintenance`, { component: 'side', action: 'REPLACED', note: 'New pair fitted' });
+    assert.equal(res.status, 201);
+    const { entry } = await res.json();
+    assert.equal(entry.componentName, 'Side brushes');
+    assert.equal(entry.by, 'Ops');
+    assert.equal((await post(`/tenant/robots/${r1.id}/maintenance`, { component: 'dustbag', action: 'EMPTIED' })).status, 201);
+    assert.equal((await post(`/tenant/robots/${r1.id}/maintenance`, { component: 'side', action: 'EMPTIED' })).status, 400);
+    assert.equal((await post(`/tenant/robots/${r1.id}/maintenance`, { component: 'wheel', action: 'CLEANED' })).status, 400);
+    assert.equal((await post(`/tenant/robots/999999/maintenance`, { component: 'side', action: 'CLEANED' })).status, 404);
+
+    let st = await prisma.robotState.findUnique({ where: { robotId: r1.id } });
+    assert.deepEqual(st.components.side, { cleaned: 0, used: 0, installed: 0 });
+    assert.equal(st.dust, 0);
+    assert.equal(st.dirtyWater, 70);
+
+    const list = await (await fetch(`${base}/tenant/maintenance?robotId=${r1.id}`, { headers: { Cookie } })).json();
+    assert.equal(list.entries.length, 2);
+    assert.equal(list.entries[1].note, 'New pair fitted');
+    assert.equal(await prisma.auditLog.count({ where: { action: 'UPKEEP_RECORDED', entityId: r1.id } }), 2);
+
+    // the simulator's next step rolls a new day over every part
+    await prisma.robot.update({ where: { id: r1.id }, data: { siteId: mall.id } });
+    const yesterday = dayKey(new Date(Date.now() - 864e5));
+    await prisma.robotState.update({ where: { robotId: r1.id }, data: { sim: { ...(st.sim || {}), day: yesterday } } });
+    await tick(1);
+    st = await prisma.robotState.findUnique({ where: { robotId: r1.id } });
+    assert.equal(st.components.side.cleaned, 1);
+    assert.equal(st.components.side.installed, 1);
+    assert.equal(st.components.dustbag.cleaned, 4);
+  } finally { server.close(); }
+});

@@ -35,6 +35,8 @@ const http = {
   listContracts: () => req('GET', '/tenant/contracts'),
   getRobot: (id) => req('GET', `/tenant/robots/${id}`),
   renameRobot: (id, name) => req('PATCH', `/tenant/robots/${id}`, { name }),
+  recordUpkeep: (id, b) => req('POST', `/tenant/robots/${id}/maintenance`, b),
+  listUpkeep: (f = {}) => req('GET', `/tenant/maintenance?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
   listTeam: () => req('GET', '/tenant/team'),
   addTeamUser: (b) => req('POST', '/tenant/team', b),
   updateTeamUser: (id, b) => req('PATCH', `/tenant/team/${id}`, b),
@@ -170,6 +172,30 @@ mock.renameRobot = async (id, name) => {
   });
 };
 
+const COMP_NAMES = { fresh: 'Fresh water tank', sewage: 'Sewage tank', dustbag: 'Dust bag', battery: 'Battery', side: 'Side brushes', sweep: 'Sweeping brush', fiber: 'Sweeping fibre brush',
+  mop: 'Dust mopping brush', scrub: 'Scrubber brush', stripF: 'Front water suction rubber strip', stripR: 'Rear water suction rubber strip', hepa: 'HEPA filter' };
+const upkeepView = (d, l) => { const r = d.robots.find((x) => x.id === l.robotId); return { ...l, serialNo: r?.serialNo, robotName: r?.name || null, componentName: COMP_NAMES[l.component] }; };
+mock.recordUpkeep = async (id, { component, action, note }) => {
+  await wait(200);
+  const { tenantId } = me();
+  let by = null;
+  try { by = JSON.parse(localStorage.getItem('cleanops.session') || sessionStorage.getItem('cleanops.session')).user.name; } catch { /* signed out */ }
+  return tx((d, { now }) => {
+    const r = d.robots.find((x) => x.id === Number(id) && x.tenantId === tenantId);
+    if (!r) throw new ApiError(404, 'Robot not found in your organisation.');
+    d.upkeep ||= []; d.seq.upkeep ||= 0;
+    const l = { id: ++d.seq.upkeep, robotId: r.id, tenantId, component, action, note: clean(note), by, at: now };
+    d.upkeep.push(l);
+    return { entry: upkeepView(d, l) };
+  });
+};
+mock.listUpkeep = async ({ robotId, limit = 100 } = {}) => {
+  await wait(150);
+  const d = load(); const { tenantId } = me();
+  const entries = (d.upkeep || []).filter((l) => l.tenantId === tenantId && (!robotId || l.robotId === Number(robotId))).sort((a, b) => b.id - a.id).slice(0, limit);
+  return { entries: entries.map((l) => upkeepView(d, l)) };
+};
+
 /** Same rules as GET /api/tenant/fleet in backend/src/routes/tenantSetup.js. */
 mock.fleet = async () => {
   await wait(200);
@@ -229,6 +255,8 @@ withAudit(mock, {
   createSite: (_, r) => ({ action: 'SITE_ADDED', entityType: 'SITE', entityId: r.site.id, entityLabel: r.site.name, tenantId: me().tenantId, summary: `Added site ${r.site.name}` }),
   updateSite: ([, b], r) => ({ action: 'SITE_UPDATED', entityType: 'SITE', entityId: r.site.id, entityLabel: r.site.name, tenantId: me().tenantId, summary: `Edited site ${r.site.name}: ${Object.keys(b).join(', ')}` }),
   deleteSite: (_, r) => ({ action: 'SITE_DELETED', entityType: 'SITE', entityLabel: r.deleted.name, tenantId: me().tenantId, summary: `Deleted site ${r.deleted.name}` }),
+  recordUpkeep: (_, r) => ({ action: 'UPKEEP_RECORDED', entityType: 'ROBOT', entityId: r.entry.robotId, entityLabel: r.entry.serialNo, tenantId: me().tenantId,
+    summary: `${r.entry.componentName} ${r.entry.action.toLowerCase()} on ${r.entry.robotName || r.entry.serialNo}` }),
   mapRobots: ([, siteId], r) => (r.changed ? { action: siteId ? 'ROBOTS_MAPPED' : 'ROBOTS_UNMAPPED', entityType: siteId ? 'SITE' : 'ROBOT', tenantId: me().tenantId,
     summary: siteId ? `Mapped ${r.robots.map((x) => x.serialNo).join(', ')} to ${r.robots[0]?.site?.name}` : `Removed ${r.robots.map((x) => x.serialNo).join(', ')} from their site` } : null),
 });

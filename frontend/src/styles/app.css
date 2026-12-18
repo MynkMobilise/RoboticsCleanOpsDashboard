@@ -242,3 +242,7 @@ table.heat td{padding:4px 5px}table.heat td:first-child{padding-left:10px}
 .row .av{width:36px;height:36px;background:#fff;overflow:hidden;border-width:2px;border-color:var(--s)}.row .av img{width:100%;height:100%;object-fit:cover}
 .tdr{display:inline-flex;align-items:center;gap:9px}.tdr img{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);object-fit:cover;background:#fff}
 .sitec .rside{position:absolute;right:10px;top:10px;width:46px;height:56px;object-fit:contain;border-radius:8px}
+/* upkeep recording */
+.upk{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.upk input{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-size:12.5px}
+.row.ulog{cursor:default}.row.ulog .rn{display:flex;flex-direction:column;gap:2px;text-align:left}

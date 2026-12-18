@@ -6,7 +6,8 @@ import { prisma } from '../db.js';
 import { requireRole, requireUser } from '../auth.js';
 import { badRequest, conflict, intParam, notFound } from '../lib/http.js';
 import { ROBOT_INCLUDE, robotView } from '../lib/robots.js';
-import { robotMapBody, robotNameBody, siteBody, siteUpdateBody } from '../lib/schemas.js';
+import { robotMapBody, robotNameBody, siteBody, siteUpdateBody, upkeepBody } from '../lib/schemas.js';
+import { ACTION_PAST, LOG_INCLUDE, UPKEEP, logView, recordUpkeep } from '../lib/maintenance.js';
 import { CONTRACT_INCLUDE, contractView, today } from '../lib/contracts.js';
 import { audit, changes } from '../lib/audit.js';
 import { fleetLive, fleetSnapshot } from '../lib/fleetSnapshot.js';
@@ -91,6 +92,33 @@ tenantRouter.patch('/robots/:robotId', adminOnly, async (req, res) => {
     await audit(req, { action: 'ROBOT_RENAMED', entityType: 'ROBOT', entityId: id, entityLabel: r.serialNo, tenantId: req.user.tenantId, details: { name: [cur.name, name] }, summary: name ? `Named ${r.serialNo} "${name}"` : `Cleared the name of ${r.serialNo}` });
   }
   res.json({ robot: robotView(r) });
+});
+
+/** Anyone on the tenant can record upkeep: a part cleaned or replaced, a tank emptied or refilled. */
+tenantRouter.post('/robots/:robotId/maintenance', async (req, res) => {
+  const id = intParam(req.params.robotId, 'robot');
+  const b = upkeepBody.parse(req.body);
+  const spec = UPKEEP[b.component];
+  if (!spec) throw badRequest('Unknown component.', { fields: { component: 'Unknown component.' } });
+  if (!spec.actions.includes(b.action)) throw badRequest(`${spec.name} cannot be ${ACTION_PAST[b.action]}.`, { fields: { action: 'Not allowed for this component.' } });
+  const r = await prisma.robot.findFirst({ where: { id, tenantId: req.user.tenantId } });
+  if (!r) throw notFound('Robot not found in your organisation.');
+  const log = await recordUpkeep(req.user, r, b);
+  await audit(req, {
+    action: 'UPKEEP_RECORDED', entityType: 'ROBOT', entityId: id, entityLabel: r.serialNo, tenantId: r.tenantId,
+    details: { component: b.component, action: b.action, ...(b.note ? { note: b.note } : {}) },
+    summary: `${spec.name} ${ACTION_PAST[b.action]} on ${r.name || r.serialNo}`,
+  });
+  res.status(201).json({ entry: logView(log) });
+});
+
+/** Upkeep history for the tenant, newest first; ?robotId= narrows to one robot, ?limit= (default 100, max 500). */
+tenantRouter.get('/maintenance', async (req, res) => {
+  const where = { tenantId: req.user.tenantId };
+  if (req.query.robotId) where.robotId = intParam(req.query.robotId, 'robot');
+  const take = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+  const logs = await prisma.maintenanceLog.findMany({ where, include: LOG_INCLUDE, orderBy: [{ at: 'desc' }, { id: 'desc' }], take });
+  res.json({ entries: logs.map(logView) });
 });
 
 /** Maps the tenant's robots to one of its sites, or unmaps them (siteId: null). */

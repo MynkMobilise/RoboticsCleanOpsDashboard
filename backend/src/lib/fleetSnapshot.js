@@ -6,6 +6,9 @@ import { today } from './contracts.js';
 import { FAULT_TYPES } from '../telemetry/catalog.js';
 import { dayDate, dayFraction, dayKey, timeZone } from '../telemetry/store.js';
 
+/** Part counters with whole hours, as the robot would report them. */
+const compView = (c) => Object.fromEntries(Object.entries(c || {}).map(([k, v]) => [k, v.used == null ? v : { ...v, used: Math.round(v.used) }]));
+
 const DAY = 864e5;
 const iso = (d) => (d ? d.toISOString().slice(0, 10) : null);
 const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
@@ -28,7 +31,7 @@ const robotLive = (r, doneToday) => {
   return {
     id: r.serialNo, status: s.status, battery: s.battery, x: s.x, y: s.y, progress: s.progress, zoneId: s.zoneId, floorKey: s.mapKey,
     taskId: s.taskId ? `T${s.taskId}` : null, faultId: s.faultId ? `F${s.faultId}` : null, mode: s.mode,
-    cleanW: s.cleanWater, dirtyW: s.dirtyWater, dust: s.dust, cycles: s.cycles, lowStops: s.lowStops, lastSeen: s.lastSeenAt, comp: s.components || {},
+    cleanW: s.cleanWater, dirtyW: s.dirtyWater, dust: s.dust, cycles: s.cycles, lowStops: s.lowStops, lastSeen: s.lastSeenAt, comp: compView(s.components),
     ...(doneToday !== undefined ? { doneToday } : {}),
   };
 };

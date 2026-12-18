@@ -82,6 +82,7 @@ model User {
   sessions       UserSession[]
   contractsCreated Contract[]    @relation("ContractCreatedBy")
   auditLogs        AuditLog[]    @relation("AuditActor")
+  maintenanceDone  MaintenanceLog[]
 
   @@index([tenantId, role])
   @@map("users")
@@ -201,6 +202,7 @@ model Robot {
   faults    RobotFault[]
   daily     RobotDailyStat[]
   log       RobotEvent[]
+  upkeep    MaintenanceLog[]
 
   @@index([tenantId])
   @@index([siteId])
@@ -481,4 +483,26 @@ model RobotEvent {
   @@index([robotId, at])
   @@index([at])
   @@map("robot_events")
+}
+
+/// Upkeep done on a robot by the site team: a part cleaned or replaced, a tank emptied or refilled.
+model MaintenanceLog {
+  id        Int      @id @default(autoincrement())
+  robotId   Int      @map("robot_id")
+  robot     Robot    @relation(fields: [robotId], references: [id], onDelete: Cascade)
+  tenantId  Int      @map("tenant_id")
+  /// Component key: fresh, sewage, dustbag, side, sweep, fiber, mop, scrub, stripF, stripR, hepa
+  component String   @db.VarChar(16)
+  /// CLEANED | REPLACED | EMPTIED | REFILLED
+  action    String   @db.VarChar(16)
+  note      String?  @db.VarChar(255)
+  byUserId  Int?     @map("by_user_id")
+  byUser    User?    @relation(fields: [byUserId], references: [id], onDelete: SetNull)
+  /// Copy of the user's name, so the row still reads right after the user is deleted.
+  byName    String?  @map("by_name") @db.VarChar(120)
+  at        DateTime @default(now())
+
+  @@index([robotId, at])
+  @@index([tenantId, at])
+  @@map("maintenance_logs")
 }

@@ -13,6 +13,7 @@ import { Photo } from '../components/Photo.jsx';
 import { FaultRow, KV, Note, Pill, Prog, Ring, RobotRow, Rows, Section, TaskRow } from '../components/ui.jsx';
 import { KDEF } from '../views/Overview.jsx';
 import { RobotRecord } from '../views/tenant/RobotRecord.jsx';
+import { UpkeepPanel } from '../components/Upkeep.jsx';
 
 const code = (v) => <code>{v}</code>;
 
@@ -216,6 +217,7 @@ const DR = {
       <Section h="Weekly cleaning">
         <div className="acts"><Pill s={i.cl.od ? 'missed' : 'completed'}>{i.cl.od ? 'Overdue' : 'On schedule'}</Pill><span>{i.cl.t} · clean at least once a week</span></div>
       </Section>
+      <UpkeepPanel key={id} r={r} k={k} />
       <Section h="Robot"><Rows><RobotRow r={r} /></Rows></Section>
       <Section h="Same part across the fleet"><Rows>{fleet.map((f) => <CompRow key={f.x.id} r={f.x} c={c} i={f.i} />)}</Rows></Section>
     </>];

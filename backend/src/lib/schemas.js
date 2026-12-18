@@ -208,3 +208,9 @@ export const changePasswordBody = z.object({ currentPassword: z.string().min(1, 
 
 /** Tenant admin's friendly name for one of their robots; empty clears it. */
 export const robotNameBody = z.object({ name: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(120).nullable()) });
+
+export const upkeepBody = z.object({
+  component: z.string().trim().min(1).max(16),
+  action: z.enum(['CLEANED', 'REPLACED', 'EMPTIED', 'REFILLED']),
+  note: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(255).nullable().optional()),
+});

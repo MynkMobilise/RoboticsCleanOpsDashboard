@@ -10,6 +10,7 @@ import { CompPill, ExpiryRows } from '../components/maintenance.jsx';
 import { Photo } from '../components/Photo.jsx';
 import { Card, Mono, Pill, Rows, Stat, Stats } from '../components/ui.jsx';
 import { ContractList } from './tenant/ContractList.jsx';
+import { UpkeepLog } from '../components/Upkeep.jsx';
 import { EmptyFleet } from './tenant/EmptyFleet.jsx';
 
 export function Components() {
@@ -69,6 +70,7 @@ export function Components() {
           { h: 'Rated life', n: 1, f: (x) => `${x.c.life} h / ${x.c.mo} mo` }, { h: 'Remaining', n: 1, f: (x) => x.i.pct + '%' },
           { h: 'Est. replacement', f: (x) => q.dueDate(x.r, x.c, x.i) }, { h: 'Weekly cleaning', f: (x) => x.i.cl.t }, { h: 'Status', f: (x) => <CompPill i={x.i} /> }]} />
       </Card>
+      <UpkeepLog rs={rs} comps={LC.map((c) => c.k)} title="Parts cleaned and replaced" />
     </>
   );
 }
@@ -124,6 +126,7 @@ export function Water() {
           { h: 'Dust bag', n: 1, f: (x) => Math.round(x.r.dust) + '%' }, { h: 'Tank cleaning', f: (x) => compInfo(x.r, CB.fresh).cl.t },
           { h: 'Status', f: (x) => <CompPill i={compInfo(x.r, CB.fresh)} /> }]} />
       </Card>
+      <UpkeepLog rs={rs} comps={['fresh', 'sewage', 'dustbag']} title="Tanks emptied, refilled and cleaned" />
     </>
   );
 }

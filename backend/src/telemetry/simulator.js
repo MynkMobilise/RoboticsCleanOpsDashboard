@@ -209,7 +209,16 @@ async function step(r, st, map, now, dt) {
     await S.addToDay(r.id, S.dayDate(at), { scheduled: 1 });
   }
 
-  sim.day = S.dayKey(now);
+  // a new day: every part is one more day since its last clean and since it was fitted
+  const newDay = S.dayKey(now), gap = sim.day ? Math.round((Date.parse(newDay) - Date.parse(sim.day)) / DAY) : 0;
+  if (gap > 0) for (const c of Object.values(comps)) { c.cleaned = (c.cleaned || 0) + gap; if (c.installed != null) c.installed += gap; }
+  sim.day = newDay;
+  // upkeep recorded while this step ran wins over the values the step started from
+  const cur = await prisma.robotState.findUnique({ where: { robotId: r.id }, select: { updatedAt: true, cleanWater: true, dirtyWater: true, dust: true, components: true } });
+  if (cur && cur.updatedAt.getTime() !== st.updatedAt?.getTime()) {
+    for (const k of ['cleanWater', 'dirtyWater', 'dust']) if (cur[k] !== st[k]) s[k] = cur[k];
+    for (const [k, v] of Object.entries(cur.components || {})) if (JSON.stringify(v) !== JSON.stringify(st.components?.[k])) comps[k] = v;
+  }
   await S.updateState(r.id, { ...pickState(s), components: comps, sim, lastSeenAt: s.status === 'offline' ? st.lastSeenAt : now });
   await S.addToDay(r.id, today, inc);
   for (const m of events) await S.logEvent(r.id, m, now);

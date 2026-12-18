@@ -256,6 +256,26 @@ Cells starting with `= + - @` are prefixed with `'` so spreadsheets don't run th
 | GET | `/api/tenant/reports/tasks.csv` | Every cleaning task |
 | GET | `/api/tenant/reports/faults.csv` | Every fault with downtime |
 
+## Maintenance upkeep (tenant)
+
+Anyone on the tenant (admin or user) can record upkeep done on one of the tenant's robots. Each record is stored in
+`maintenance_logs`, written to the audit log (`UPKEEP_RECORDED`), and resets the matching counters in `robot_states`.
+
+| Method | Path | Body / query | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/tenant/robots/:robotId/maintenance` | `{ component, action, note? }` | 201 `{ entry }`. 400 if the action does not fit the part, 404 if the robot is not the tenant's. |
+| GET | `/api/tenant/maintenance` | `?robotId=&limit=` (default 100, max 500) | `{ entries: [{ id, robotId, serialNo, robotName, component, componentName, action, note, by, at }] }`, newest first. |
+
+| Component | Allowed actions | Effect |
+| --- | --- | --- |
+| `fresh` | `REFILLED`, `CLEANED` | refilled: tank 100%; cleaned: days since clean 0 |
+| `sewage` | `EMPTIED`, `CLEANED` | emptied: tank 0% |
+| `dustbag` | `EMPTIED`, `REPLACED`, `CLEANED` | emptied or replaced: bag 0% |
+| `battery` | `CLEANED` | days since clean 0 |
+| `side`, `sweep`, `fiber`, `mop`, `scrub`, `stripF`, `stripR`, `hepa` | `CLEANED`, `REPLACED` | replaced: hours used and days since fitted back to 0 |
+
+Every new day (in `TELEMETRY_TZ`) adds one day to each part's "days since cleaned" and "days since fitted".
+
 ## Team (tenant admin)
 
 `TENANT_ADMIN` only (403 otherwise), always scoped to their own organisation. Same rules as the super admin's tenant-user
