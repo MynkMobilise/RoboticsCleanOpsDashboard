@@ -62,3 +62,21 @@ export function setDay(robotId, day, data) {
 }
 
 export const logEvent = (robotId, message, at = new Date()) => prisma.robotEvent.create({ data: { robotId, message: message.slice(0, 255), at } });
+
+/** Adds the days between two day keys to every part's "days since cleaned" and "days since fitted". */
+export function rollDays(comps, fromKey, toKey) {
+  const gap = fromKey ? Math.round((Date.parse(toKey) - Date.parse(fromKey)) / 864e5) : 0;
+  if (gap > 0) for (const c of Object.values(comps)) { c.cleaned = (c.cleaned || 0) + gap; if (c.installed != null) c.installed += gap; }
+  return gap;
+}
+
+/**
+ * Upkeep recorded (POST /api/tenant/robots/:id/maintenance) while a source was working on a robot wins over
+ * the values the source started from. st: the state the source read; s/comps: what it is about to write.
+ */
+export async function keepUpkeep(robotId, st, s, comps) {
+  const cur = await prisma.robotState.findUnique({ where: { robotId }, select: { updatedAt: true, cleanWater: true, dirtyWater: true, dust: true, components: true } });
+  if (!cur || cur.updatedAt.getTime() === st.updatedAt?.getTime()) return;
+  for (const k of ['cleanWater', 'dirtyWater', 'dust']) if (cur[k] !== st[k]) s[k] = cur[k];
+  for (const [k, v] of Object.entries(cur.components || {})) if (JSON.stringify(v) !== JSON.stringify(st.components?.[k])) comps[k] = v;
+}

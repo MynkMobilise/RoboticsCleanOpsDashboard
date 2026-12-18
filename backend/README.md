@@ -74,7 +74,26 @@ A telemetry source feeds the store every `TELEMETRY_TICK_SECONDS`:
 - `TELEMETRY_SOURCE=simulator` (default): `src/telemetry/simulator.js` gives every robot at an active site 30 days of
   history and then runs it through a realistic day (tasks, charging, faults, going offline). Robots moved between sites
   are re-docked; robots in MAINTENANCE show as offline.
-- `TELEMETRY_SOURCE=keenon`: the Keenon cloud API (step 9).
+- `TELEMETRY_SOURCE=keenon`: the Keenon cloud API, see below.
 - `TELEMETRY_SOURCE=off`: nothing is written.
 
 Days follow `TELEMETRY_TZ` (default `Asia/Kolkata`).
+
+### Connecting Keenon
+
+1. In the robot master (super admin > Robots), fill in each robot's **Keenon device ID**. Only robots with an ID are polled.
+2. In `backend/.env` set `KEENON_API_BASE` and `KEENON_APP_ID` + `KEENON_APP_SECRET` (or `KEENON_ACCESS_TOKEN`).
+3. Run `npm run keenon:check`. It signs in, reads every linked robot and prints the raw rows next to what the dashboard
+   makes of them. It writes nothing.
+4. If a field or path is named differently, change `KEENON_*_PATH` in `.env`, or the name lists in
+   `src/telemetry/keenon/mapping.js`. Pin state values with `KEENON_STATE_MAP` (e.g. `{"mainState:3":"cleaning"}`) and
+   task statuses with `KEENON_TASK_STATUS_MAP`.
+5. Set `TELEMETRY_SOURCE=keenon` and restart. Robots without a device ID show "awaiting data"
+   (or keep simulating with `KEENON_SIMULATE_UNLINKED=1`).
+
+How it works (`src/telemetry/keenon/`): `client.js` gets and caches a token and calls the API; `mapping.js` turns rows
+into our fields (status: cleaning, transit, idle, charging, fault, offline); `source.js` polls status for all linked
+robots every tick, opens and closes faults from the error code, wears parts while cleaning, and syncs task history every
+`KEENON_TASK_SECONDS` (30 days on the first sync) into tasks and daily totals. A robot Keenon stops reporting goes
+offline after `KEENON_OFFLINE_AFTER_SECONDS`. Keenon floor maps are not read yet: robots sit on placeholder site maps,
+with positions placed by `KEENON_POS_*`. The dashboard stays read-only: no commands are sent to robots.

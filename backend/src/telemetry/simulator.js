@@ -29,7 +29,7 @@ export async function mapsFor(site) {
 }
 
 /** The least busy map of the site, and the next free dock slot on it. */
-async function placeOn(site, robotId) {
+export async function placeOn(site, robotId) {
   const maps = await mapsFor(site);
   const states = await prisma.robotState.findMany({ where: { mapKey: { in: maps.map((m) => m.mapKey) }, robotId: { not: robotId } }, select: { mapKey: true, slot: true } });
   const n = (k) => states.filter((s) => s.mapKey === k).length;
@@ -210,15 +210,9 @@ async function step(r, st, map, now, dt) {
   }
 
   // a new day: every part is one more day since its last clean and since it was fitted
-  const newDay = S.dayKey(now), gap = sim.day ? Math.round((Date.parse(newDay) - Date.parse(sim.day)) / DAY) : 0;
-  if (gap > 0) for (const c of Object.values(comps)) { c.cleaned = (c.cleaned || 0) + gap; if (c.installed != null) c.installed += gap; }
-  sim.day = newDay;
-  // upkeep recorded while this step ran wins over the values the step started from
-  const cur = await prisma.robotState.findUnique({ where: { robotId: r.id }, select: { updatedAt: true, cleanWater: true, dirtyWater: true, dust: true, components: true } });
-  if (cur && cur.updatedAt.getTime() !== st.updatedAt?.getTime()) {
-    for (const k of ['cleanWater', 'dirtyWater', 'dust']) if (cur[k] !== st[k]) s[k] = cur[k];
-    for (const [k, v] of Object.entries(cur.components || {})) if (JSON.stringify(v) !== JSON.stringify(st.components?.[k])) comps[k] = v;
-  }
+  S.rollDays(comps, sim.day, S.dayKey(now));
+  sim.day = S.dayKey(now);
+  await S.keepUpkeep(r.id, st, s, comps);
   await S.updateState(r.id, { ...pickState(s), components: comps, sim, lastSeenAt: s.status === 'offline' ? st.lastSeenAt : now });
   await S.addToDay(r.id, today, inc);
   for (const m of events) await S.logEvent(r.id, m, now);
@@ -228,9 +222,9 @@ const STATE_KEYS = ['siteId', 'status', 'battery', 'mapKey', 'zoneId', 'x', 'y',
 const pickState = (s) => Object.fromEntries(STATE_KEYS.map((k) => [k, s[k]]));
 
 /** One simulator step for every robot working at an active site. */
-export async function tick(dt, now = new Date()) {
+export async function tick(dt, now = new Date(), where = {}) {
   const robots = await prisma.robot.findMany({
-    where: { siteId: { not: null }, status: { not: 'RETIRED' }, site: { status: 'ACTIVE' }, tenantId: { not: null } },
+    where: { siteId: { not: null }, status: { not: 'RETIRED' }, site: { status: 'ACTIVE' }, tenantId: { not: null }, ...where },
     include: { site: true, state: true },
   });
   const maps = Object.fromEntries((await prisma.siteMap.findMany()).map((m) => [m.mapKey, m]));

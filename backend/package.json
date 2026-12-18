@@ -12,7 +12,8 @@
     "db:seed": "node --env-file-if-exists=.env prisma/seed.js",
     "db:studio": "node --env-file-if-exists=.env scripts/prisma.js studio",
     "test": "NODE_ENV=test node --env-file-if-exists=.env --test --test-concurrency=1 test/*.test.js",
-    "prisma": "node --env-file-if-exists=.env scripts/prisma.js"
+    "prisma": "node --env-file-if-exists=.env scripts/prisma.js",
+    "keenon:check": "node --env-file-if-exists=.env scripts/keenon-check.js"
   },
   "engines": {
     "node": ">=20.6"
