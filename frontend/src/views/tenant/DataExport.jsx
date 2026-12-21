@@ -15,11 +15,14 @@ const FILES = [
 ];
 
 export function DataExport() {
-  const { model } = useDash();
-  const [f, setF] = useState({ from: day(-29), to: day(0), site: '' });
-  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const { model, S } = useDash();
+  // start from the dashboard's own Site and Robot filters
+  const [f, setF] = useState(() => ({ from: day(-29), to: day(0), site: S.site !== 'ALL' ? String(model.SB[S.site]?.dbId || '') : '', robot: S.robot !== 'ALL' ? String(model.RB[S.robot]?.dbId || '') : '' }));
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value, ...(k === 'site' ? { robot: '' } : {}) }));
+  const siteOf = Object.fromEntries(model.SITES.map((s) => [s.id, s.dbId]));
+  const robots = model.ROBOTS.filter((r) => r.dbId && (!f.site || String(siteOf[r.site]) === f.site));
   const bad = !f.from || !f.to || f.to < f.from ? 'The end date is before the start date.' : (new Date(f.to) - new Date(f.from)) / 864e5 > 366 ? 'Choose at most one year.' : '';
-  const qs = new URLSearchParams({ from: f.from, to: f.to, ...(f.site ? { site: f.site } : {}) });
+  const qs = new URLSearchParams({ from: f.from, to: f.to, ...(f.site ? { site: f.site } : {}), ...(f.robot ? { robot: f.robot } : {}) });
   const live = apiMode === 'http';
   return (
     <Card title="Download data" sub="CSV files that open in Excel or Google Sheets. Times are in India Standard Time.">
@@ -30,6 +33,12 @@ export function DataExport() {
           <select id="ex-site" value={f.site} onChange={set('site')}>
             <option value="">All sites</option>
             {model.SITES.filter((s) => s.dbId).map((s) => <option key={s.id} value={s.dbId}>{s.name}</option>)}
+          </select>
+        </label>
+        <label htmlFor="ex-robot">Robot
+          <select id="ex-robot" value={f.robot} onChange={set('robot')}>
+            <option value="">All robots</option>
+            {robots.map((r) => <option key={r.id} value={r.dbId}>{r.name}</option>)}
           </select>
         </label>
       </div>

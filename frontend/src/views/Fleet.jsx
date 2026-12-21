@@ -2,17 +2,19 @@ import { ROBOT_STATUSES, STL } from '../domain/constants.js';
 import { hm } from '../domain/format.js';
 import { useDash } from '../state/DashboardContext.jsx';
 import { Bat, Card, Mono, Pill, Tabs } from '../components/ui.jsx';
+import { useCsvTable } from '../components/DataTable.jsx';
 
 export function Fleet() {
   const { model, S, set, q, openDrawer } = useDash();
   const rs = q.scope();
   const list = rs.filter((r) => S.fleetF === 'all' || r.status === S.fleetF);
+  const t = useCsvTable();
   return (
-    <Card title="Robot fleet" sub="Live state of every robot in the selection · click a row for details">
+    <Card title="Robot fleet" sub="Live state of every robot in the selection · click a row for details" extra={t.csv}>
       <Tabs value={S.fleetF} onChange={(id) => set({ fleetF: id })}
         items={['all', ...ROBOT_STATUSES].map((s) => ({ id: s, label: s === 'all' ? 'All' : STL[s], count: s === 'all' ? rs.length : rs.filter((r) => r.status === s).length }))} />
       <div className="tw">
-        <table>
+        <table ref={t.ref}>
           <thead><tr><th>Robot</th><th>Robot ID</th><th>Status</th><th>Site</th><th>Location</th><th>Battery</th><th>Active task</th><th className="n">Tasks today</th><th>Last seen</th></tr></thead>
           <tbody>
             {list.length ? list.map((r) => (

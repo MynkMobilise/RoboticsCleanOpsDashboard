@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { CB, COMPS, STATES, STL } from '../domain/constants.js';
 import { DAY, fmt, fmtD, hm, lastCleaned, lvl } from '../domain/format.js';
+import { pastTasks } from '../domain/taskHistory.js';
 import { compInfo } from '../domain/metrics.js';
 import { useDash } from '../state/DashboardContext.jsx';
 import { DataTable } from '../components/DataTable.jsx';
@@ -160,16 +161,18 @@ const DR = {
     </>];
   },
   task(id, d) {
-    const t = d.model.TASKS.find((x) => x.id === id), r = d.model.RB[t.rid], f = t.zone.floor;
-    return [`${t.zone.name} · ${t.mode}`, `Work order ${t.id}`, <>
+    const t = d.model.TASKS.find((x) => x.id === id) || pastTasks.get(id), r = d.model.RB[t.rid], z = t.zone, f = z?.floor;
+    const today = new Date().toDateString() === t.sched.toDateString();
+    return [`${z?.name || 'Zone ' + (t.zoneId || '–')} · ${t.mode}`, `Work order ${t.id}`, <>
       <Section h="Task">
         <div className="acts" style={{ marginBottom: 10 }}><Pill s={t.status} /></div>
-        <KV items={[['Scheduled', hm(t.sched)], ['Planned duration', t.dur + ' min'], ['Cleaning mode', t.mode], ['Building', f.building], ['Floor', f.label], ['Area', t.zone.area + ' m²'],
-          ['Area ID', code(t.zone.id)], t.reason ? ['Reason', t.reason] : null]} />
+        <KV items={[['Scheduled', (today ? '' : fmtD(t.sched) + ' ') + hm(t.sched)], ['Planned duration', t.dur + ' min'], ['Cleaning mode', t.mode],
+          f ? ['Building', f.building] : null, f ? ['Floor', f.label] : null, z ? ['Area', z.area + ' m²'] : null, t.area != null ? ['Area cleaned', t.area + ' m²'] : null,
+          ['Area ID', code(z?.id || t.zoneId || '–')], t.reason ? ['Reason', t.reason] : null]} />
         {t.status === 'running' ? <Prog pct={Math.round(r.progress * 100)} style={{ marginTop: 10 }} /> : null}
       </Section>
       <Section h="Assigned robot"><Rows><RobotRow r={r} /></Rows></Section>
-      <Section h="Zone"><FloorMap f={f} all hl={t.zone.id} /></Section>
+      {f ? <Section h="Zone"><FloorMap f={f} all hl={z.id} /></Section> : null}
     </>];
   },
   fault(id, d) {

@@ -42,6 +42,7 @@ const http = {
   updateTeamUser: (id, b) => req('PATCH', `/tenant/team/${id}`, b),
   emailTeamLink: (id) => req('POST', `/tenant/team/${id}/email-link`, {}),
   deleteTeamUser: (id) => req('DELETE', `/tenant/team/${id}`),
+  listTasks: (f = {}) => req('GET', `/tenant/reports/tasks?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
   listAudit: (f = {}) => req('GET', `/tenant/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null))}`),
 };
 

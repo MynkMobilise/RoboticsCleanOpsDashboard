@@ -36,6 +36,28 @@ test('first tick places robots on placeholder maps and backfills 30 days', async
   assert.ok(days[0].completed > 0 && days[0].areaM2 > 0);
   assert.ok(await prisma.cleaningTask.count({ where: { robotId: r1.id, status: 'upcoming' } }) >= 1);
   assert.equal(await prisma.robotEvent.count({ where: { robotId: r1.id } }), 1);
+  // every past day has task rows that add up to its totals
+  const today = dayKey();
+  for (const d of days.filter((x) => x.day.toISOString().slice(0, 10) !== today)) {
+    const ts = await prisma.cleaningTask.findMany({ where: { robotId: r1.id, scheduledAt: { gte: new Date(d.day.getTime() - 864e5), lt: new Date(d.day.getTime() + 2 * 864e5) } } });
+    const mine = ts.filter((t) => dayKey(t.scheduledAt) === d.day.toISOString().slice(0, 10));
+    const n = (s) => mine.filter((t) => t.status === s).length;
+    assert.deepEqual([mine.length, n('completed'), n('stopped'), n('missed')], [d.scheduled, d.completed, d.stopped, d.missed], `day ${d.day.toISOString()}`);
+    assert.equal(Math.round(mine.reduce((a, t) => a + (t.areaM2 || 0), 0)), Math.round(d.areaM2));
+  }
+  // past days: battery used follows the 6 h runtime, and cleaning speed stays near the C40's rate
+  const past = days.filter((x) => x.day.toISOString().slice(0, 10) !== today && x.runH > 0);
+  for (const d of past) { assert.ok(Math.abs(d.batteryPct - (d.runH * 100) / 6) <= 1); assert.ok(d.areaM2 / d.runH > 500 && d.areaM2 / d.runH < 1100); }
+});
+
+test('task history is filled in for robots that only had daily totals', async () => {
+  const { backfillTaskHistory } = await import('../src/telemetry/simulator.js');
+  const old = (await prisma.cleaningTask.findMany({ where: { robotId: r1.id } })).filter((t) => dayKey(t.scheduledAt) < dayKey());
+  await prisma.cleaningTask.deleteMany({ where: { id: { in: old.map((t) => t.id) } } });
+  const robots = await prisma.robot.findMany({ where: { id: r1.id }, include: { state: true, site: true } });
+  const maps = Object.fromEntries((await prisma.siteMap.findMany()).map((m) => [m.mapKey, m]));
+  assert.equal(await backfillTaskHistory(robots, maps), old.length);
+  assert.equal(await backfillTaskHistory(robots, maps), 0, 'runs once');
 });
 
 test('robots run scheduled tasks to completion and the day totals grow', async () => {
@@ -95,6 +117,17 @@ test('CSV exports cover the tenant only, with a date range', async () => {
     assert.match(t, /Work order,Robot/);
     assert.ok(t.split('\r\n').length > 2);
     assert.equal((await get('/tenant/reports/faults.csv')).status, 200);
+    // one robot only
+    const one = (await (await get(`/tenant/reports/daily.csv?robot=${r1.id}`)).text()).trim().split('\r\n').slice(1);
+    assert.ok(one.length >= 30 && one.every((l) => /,T-1,/.test(l)));
+    // the task log as JSON, for the dashboard's task completion report
+    const log = await (await get('/tenant/reports/tasks?days=7')).json();
+    assert.ok(log.tasks.length > 10 && !log.truncated);
+    assert.ok(log.tasks.every((t) => /^T\d+$/.test(t.id) && ['T-1', 'T-2'].includes(t.rid) && dayKey(new Date(t.sched)) >= log.from));
+    assert.ok(new Date(log.tasks[0].sched) >= new Date(log.tasks.at(-1).sched), 'newest first');
+    const mine = await (await get('/tenant/reports/tasks?days=30&robot=t-1')).json();
+    assert.ok(mine.tasks.length > log.tasks.filter((t) => t.rid === 'T-1').length && mine.tasks.every((t) => t.rid === 'T-1'));
+    assert.equal((await get('/tenant/reports/tasks?days=0')).status, 400);
     assert.equal((await get('/tenant/reports/daily.csv?from=2026-05-01&to=2026-04-01')).status, 400);
     assert.equal((await get('/tenant/reports/daily.csv?from=2024-01-01&to=2026-04-01')).status, 400);
   } finally { server.close(); }

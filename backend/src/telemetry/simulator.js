@@ -39,9 +39,41 @@ export async function placeOn(site, robotId) {
   return { map, slot };
 }
 
-const newTask = (r, map, at, extra = {}) => ({
-  robotId: r.id, siteId: r.siteId, mapKey: map.mapKey, zoneId: pick(map.zones).id, mode: pick(MODES), scheduledAt: at, durationMin: 25 + Math.floor(rnd() * 35), status: 'upcoming', ...extra,
-});
+/** C40 cleaning speed in m²/h (rated up to 1,100); a task lasts as long as its zone takes at this speed. */
+const speed = () => 700 + rnd() * 240;
+/** Battery used per hour of cleaning: a full charge runs about 6 hours. */
+const BATT_PER_H = 100 / 6;
+const taskMinutes = (zone) => Math.min(90, Math.max(8, Math.round((zone.area / speed()) * 60)));
+
+const newTask = (r, map, at, extra = {}) => {
+  const zone = pick(map.zones);
+  return { robotId: r.id, siteId: r.siteId, mapKey: map.mapKey, zoneId: zone.id, mode: pick(MODES), scheduledAt: at, durationMin: taskMinutes(zone), status: 'upcoming', ...extra };
+};
+
+const STOP_REASONS = ['Stopped by operator', 'Low battery', 'Fault raised during task', 'Path blocked'];
+const MISS_REASONS = ['Robot offline', 'Robot in fault'];
+
+/**
+ * Task rows for one past day that add up to that day's stored totals (scheduled, completed, stopped, missed, area),
+ * spread between 07:00 and 19:00. midnight: the instant the day starts in TELEMETRY_TZ.
+ */
+function dayTasks(r, map, midnight, st) {
+  const n = st.scheduled || 0;
+  if (!n) return [];
+  const kinds = [...Array(st.completed || 0).fill('completed'), ...Array(st.stopped || 0).fill('stopped'), ...Array(st.missed || 0).fill('missed')].slice(0, n);
+  while (kinds.length < n) kinds.push('completed');
+  for (let i = kinds.length - 1; i > 0; i -= 1) { const j = Math.floor(rnd() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+  const done = kinds.filter((k) => k === 'completed').length, gap = (12 * 60) / n;
+  let areaLeft = Math.round(st.areaM2 || 0), doneLeft = done;
+  return kinds.map((status, i) => {
+    const at = new Date(midnight + (7 * 60 + i * gap + rnd() * gap * 0.5) * MIN), t = newTask(r, map, at, { status });
+    if (status === 'missed') return { ...t, reason: pick(MISS_REASONS) };
+    const area = status === 'completed' ? (doneLeft === 1 ? areaLeft : Math.round(areaLeft / doneLeft)) : null;
+    if (status === 'completed') { areaLeft -= area; doneLeft -= 1; }
+    const mins = status === 'completed' ? t.durationMin : Math.max(3, Math.round(t.durationMin * (0.2 + rnd() * 0.5)));
+    return { ...t, startedAt: at, endedAt: new Date(at.getTime() + mins * MIN), areaM2: area, reason: status === 'stopped' ? pick(STOP_REASONS) : null };
+  });
+}
 
 /** First sight of a robot at a site: place it, backfill 30 days and plan today. */
 export async function seedRobot(r, now = new Date()) {
@@ -62,11 +94,13 @@ export async function seedRobot(r, now = new Date()) {
     let stop = rnd() < 0.24 - (q - 0.92) * 1.2 ? 1 : 0, miss = rnd() < 0.07 ? 1 : 0;
     if (stop + miss >= sched) { stop = 0; miss = 0; }
     const comp = sched - stop - miss, area = Math.round(comp * (300 + rnd() * 240) * q), run = area / ((700 + rnd() * 240) * q);
-    const off = rnd() < 0.1 ? 0.4 + rnd() * 1.6 : rnd() * 0.15, batt = Math.round((run / 6) * 100);
-    await S.setDay(r.id, day, {
+    const off = rnd() < 0.1 ? 0.4 + rnd() * 1.6 : rnd() * 0.15, batt = Math.round(run * BATT_PER_H);
+    const totals = {
       scheduled: sched, completed: comp, stopped: stop, missed: miss, areaM2: area, runH: run, chargeH: 2.4 + rnd() * 2, faultH, offlineH: off,
       batteryPct: batt, cycles: Math.max(1, Math.round(batt / 75)), lowStops: rnd() < 0.07 ? 1 : 0, waterL: Math.round(area * 0.035), disconnects: off > 0.3 ? 1 + Math.floor(rnd() * 3) : rnd() < 0.2 ? 1 : 0,
-    });
+    };
+    await S.setDay(r.id, day, totals);
+    await prisma.cleaningTask.createMany({ data: dayTasks(r, map, midnight - d * DAY, totals) });
   }
 
   // today so far: earlier tasks, then a plan for the rest of the day
@@ -76,9 +110,9 @@ export async function seedRobot(r, now = new Date()) {
     if (at.getTime() < midnight) continue;
     const t = newTask(r, map, at);
     const zone = map.zones.find((z) => z.id === t.zoneId);
-    const done = rnd() > 0.12, area = done ? Math.round(zone.area * q) : 0;
-    await S.saveTask({ ...t, status: done ? 'completed' : 'stopped', reason: done ? null : 'Stopped by operator', startedAt: at, endedAt: new Date(at.getTime() + t.durationMin * MIN), areaM2: area || null });
-    await S.addToDay(r.id, today, { scheduled: 1, completed: done ? 1 : 0, stopped: done ? 0 : 1, areaM2: area, runH: t.durationMin / 60, waterL: area * 0.035, batteryPct: t.durationMin * 1.5 });
+    const done = rnd() > 0.12, area = done ? Math.round(zone.area * q) : 0, mins = done ? t.durationMin : Math.max(3, Math.round(t.durationMin * 0.4));
+    await S.saveTask({ ...t, status: done ? 'completed' : 'stopped', reason: done ? null : 'Stopped by operator', startedAt: at, endedAt: new Date(at.getTime() + mins * MIN), areaM2: area || null });
+    await S.addToDay(r.id, today, { scheduled: 1, completed: done ? 1 : 0, stopped: done ? 0 : 1, areaM2: area, runH: mins / 60, waterL: area * 0.035, batteryPct: (mins / 60) * BATT_PER_H });
   }
   await S.addToDay(r.id, today, { chargeH: frac * 24 * 0.12, offlineH: 0.01 });
   for (const off of [20 + rnd() * 40, 150 + rnd() * 60, 300 + rnd() * 90]) {
@@ -139,8 +173,8 @@ async function step(r, st, map, now, dt) {
     case 'cleaning': {
       const zone = zoneOf(s.zoneId);
       s.progress += dt / ((task?.durationMin || 40) * 60);
-      s.battery -= 0.025 * dt; s.cleanWater = clamp(s.cleanWater - 0.02 * dt); s.dirtyWater = clamp(s.dirtyWater + 0.018 * dt); s.dust = clamp(s.dust + 0.003 * dt);
-      inc.runH = h; inc.batteryPct = 0.025 * dt;
+      s.battery -= BATT_PER_H * h; s.cleanWater = clamp(s.cleanWater - 0.02 * dt); s.dirtyWater = clamp(s.dirtyWater + 0.018 * dt); s.dust = clamp(s.dust + 0.003 * dt);
+      inc.runH = h; inc.batteryPct = BATT_PER_H * h;
       for (const c of COMPS) if (c.life && comps[c.k]) comps[c.k].used = (comps[c.k].used || 0) + h;
       const p = cleanPos(zone, s.progress); s.x = p.x; s.y = p.y;
       if (s.progress >= 1) {
@@ -163,13 +197,13 @@ async function step(r, st, map, now, dt) {
     }
     case 'transit': {
       const t = cleanPos(zoneOf(s.zoneId), 0), dx = t.x - s.x, dy = t.y - s.y, dist = Math.hypot(dx, dy), v = 1.2 * dt;
-      inc.runH = h; s.battery -= 0.01 * dt;
+      inc.runH = h; inc.batteryPct = (BATT_PER_H / 2) * h; s.battery -= (BATT_PER_H / 2) * h;
       if (dist <= v) { s.x = t.x; s.y = t.y; s.status = 'cleaning'; s.progress = 0; events.push(`Cleaning started in ${zoneOf(s.zoneId).name}`); }
       else { s.x += (dx / dist) * v; s.y += (dy / dist) * v; }
       break;
     }
     case 'charging':
-      inc.chargeH = h; s.battery += 0.1 * dt;
+      inc.chargeH = h; s.battery += 0.03 * dt; // about 55 minutes from empty to full
       if (s.battery >= 100) { s.battery = 100; s.status = 'idle'; s.cycles += 1; inc.cycles = 1; events.push('Fully charged, on standby'); }
       break;
     case 'fault':
@@ -221,6 +255,27 @@ async function step(r, st, map, now, dt) {
 const STATE_KEYS = ['siteId', 'status', 'battery', 'mapKey', 'zoneId', 'x', 'y', 'progress', 'slot', 'taskId', 'faultId', 'mode', 'firmware', 'cleanWater', 'dirtyWater', 'dust', 'cycles', 'lowStops'];
 const pickState = (s) => Object.fromEntries(STATE_KEYS.map((k) => [k, s[k]]));
 
+/**
+ * Robots first simulated before past days got task rows have daily totals but no tasks for those days.
+ * Fills in tasks that match the totals for every day before the robot's earliest stored task (never today).
+ */
+export async function backfillTaskHistory(robots, maps, now = new Date()) {
+  const todayKey = S.dayKey(now), offset = S.dayDate(now).getTime() - (now.getTime() - S.dayFraction(now) * DAY);
+  let added = 0;
+  for (const r of robots) {
+    const map = r.state && maps[r.state.mapKey];
+    if (!map) continue;
+    const first = await prisma.cleaningTask.findFirst({ where: { robotId: r.id }, orderBy: { scheduledAt: 'asc' }, select: { scheduledAt: true } });
+    const before = first ? S.dayDate(first.scheduledAt) : S.dayDate(now);
+    const days = await prisma.robotDailyStat.findMany({ where: { robotId: r.id, day: { lt: before }, scheduled: { gt: 0 } } });
+    const rows = days.filter((d) => d.day.toISOString().slice(0, 10) !== todayKey).flatMap((d) => dayTasks(r, map, d.day.getTime() - offset, d));
+    if (rows.length) { await prisma.cleaningTask.createMany({ data: rows }); added += rows.length; }
+  }
+  return added;
+}
+
+let historyChecked = false;
+
 /** One simulator step for every robot working at an active site. */
 export async function tick(dt, now = new Date(), where = {}) {
   const robots = await prisma.robot.findMany({
@@ -228,6 +283,11 @@ export async function tick(dt, now = new Date(), where = {}) {
     include: { site: true, state: true },
   });
   const maps = Object.fromEntries((await prisma.siteMap.findMany()).map((m) => [m.mapKey, m]));
+  if (!historyChecked) {
+    historyChecked = true;
+    const n = await backfillTaskHistory(robots, maps, now);
+    if (n) console.log(`[telemetry] added ${n} past tasks to match stored daily totals`);
+  }
   for (const r of robots) {
     try {
       if (!r.state) await seedRobot(r, now);

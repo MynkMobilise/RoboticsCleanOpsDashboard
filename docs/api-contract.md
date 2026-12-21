@@ -248,13 +248,21 @@ the snapshot's, the browser reloads the snapshot (a robot was added, moved, rena
 ## Report downloads (tenant)
 
 Everyone in the tenant. CSV with a UTF-8 BOM (opens cleanly in Excel), `Content-Disposition: attachment`.
-Query: `from`, `to` (YYYY-MM-DD, default the last 30 days, at most a year), `site` (site id, optional). Days and times follow `TELEMETRY_TZ`.
+Query: `from`, `to` (YYYY-MM-DD, default the last 30 days, at most a year), `site` (site id, optional), `robot` (robot id, optional). Days and times follow `TELEMETRY_TZ`.
 Cells starting with `= + - @` are prefixed with `'` so spreadsheets don't run them as formulas.
 
 | GET | `/api/tenant/reports/daily.csv` | One row per robot per day |
 |---|---|---|
 | GET | `/api/tenant/reports/tasks.csv` | Every cleaning task |
 | GET | `/api/tenant/reports/faults.csv` | Every fault with downtime |
+
+`GET /api/tenant/reports/tasks?days=7&site=<site id>&robot=<serial no.>` (JSON) is the task completion report's log for the
+last `days` days (1 to 366, today included), newest first: `{ from, total, truncated, tasks: [{ id: "T<id>", rid: serial, zoneId,
+mode, sched, dur, status, reason, area, startedAt, endedAt }] }`. At most 2,000 tasks; `truncated` says there were more
+(the CSV has every row).
+
+The dashboard keeps its Site, Robot and Period filters in the page address: `?site=S2&robot=<serial no.>&period=today|7d|30d`
+(defaults left out), so a reload or a shared link keeps them.
 
 ## Maintenance upkeep (tenant)
 
@@ -305,3 +313,4 @@ deactivate or remove yourself, or set your own password here (use My profile).
 - Map coordinate origin and floor-plan scale.
 - Whether the dashboard should ever send commands to robots (currently view-only).
 - Coverage per zone is simulated in `domain/metrics.js` (`zoneStat`) until the backend provides it.
+- The simulator backfills past days as daily totals plus matching task rows (`dayTasks` in `telemetry/simulator.js`); robots seeded before that get their past tasks filled in once when the server starts.

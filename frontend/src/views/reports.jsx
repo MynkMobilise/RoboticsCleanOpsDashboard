@@ -1,7 +1,11 @@
 // The nine operational reports.
 
 import { C } from '../domain/constants.js';
-import { fmt, hm, lastCleaned } from '../domain/format.js';
+import { useEffect, useState } from 'react';
+import { apiMode } from '../api/client.js';
+import { tenantApi } from '../tenant/tenantApi.js';
+import { pastTasks } from '../domain/taskHistory.js';
+import { fmt, fmtD, hm, lastCleaned } from '../domain/format.js';
 import { score } from '../domain/metrics.js';
 import { useDash } from '../state/DashboardContext.jsx';
 import { ChartBox, soft } from '../components/ChartBox.jsx';
@@ -80,12 +84,54 @@ export function Cleaning() {
   );
 }
 
+/**
+ * Task rows for the selected period. Today comes from the live model; longer periods are loaded from the server
+ * (GET /api/tenant/reports/tasks) when connected to it. In sample mode only today's tasks exist.
+ */
+function useTaskLog() {
+  const { model, S, q } = useDash();
+  const [past, setPast] = useState({ key: null, rows: [], truncated: false, error: null });
+  const site = S.site === 'ALL' ? '' : model.SB[S.site]?.dbId || '';
+  const robot = S.robot === 'ALL' ? '' : S.robot;
+  const key = `${S.range}|${site}|${robot}`;
+  const remote = apiMode === 'http' && model.real && S.range > 1;
+  useEffect(() => {
+    if (!remote) return undefined;
+    let gone = false;
+    setPast((p) => ({ ...p, key: null, error: null }));
+    tenantApi.listTasks({ days: S.range, site, robot }).then(
+      (d) => {
+        if (gone) return;
+        const rows = d.tasks.filter((t) => model.RB[t.rid]).map((t) => {
+          const live = model.TASKS.find((x) => x.id === t.id);
+          if (live) return live;
+          const row = { ...t, zone: model.ZB[t.zoneId] || null, sched: new Date(t.sched) };
+          pastTasks.set(t.id, row);
+          return row;
+        });
+        setPast({ key, rows, truncated: d.truncated, error: null });
+      },
+      (e) => { if (!gone) setPast({ key, rows: [], truncated: false, error: e.message }); },
+    );
+    return () => { gone = true; };
+  }, [key, remote]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!remote) {
+    const ids = new Set(q.scope().map((r) => r.id));
+    return { rows: model.TASKS.filter((t) => ids.has(t.rid)).sort((x, y) => x.sched - y.sched), today: true, loading: false };
+  }
+  return { rows: past.rows, today: false, loading: past.key !== key, truncated: past.truncated, error: past.error };
+}
+
 export function Tasks() {
-  const { model, q, openDrawer } = useDash();
-  const c = q.ctx(), a = c.a, ids = new Set(c.rs.map((r) => r.id));
-  const ts = model.TASKS.filter((t) => ids.has(t.rid)).sort((x, y) => x.sched - y.sched);
+  const { model, S, q, openDrawer } = useDash();
+  const c = q.ctx(), a = c.a;
+  const log = useTaskLog();
+  const where = (t) => (t.zone ? t.zone.floor.building + ' · ' + t.zone.floor.label : '–');
+  const sub = log.loading ? 'Loading tasks…' : log.error ? `Could not load tasks: ${log.error}`
+    : log.truncated ? `Latest ${fmt(log.rows.length)} tasks shown · use Download data for every task` : 'Start, stop and schedule events · click a task';
   return (
-    <Report title="Today's task log" sub="Start, stop and schedule events · click a task" rows={ts} onRow={(t) => () => openDrawer('task', t.id)}
+    <Report title={log.today ? (S.range === 1 ? "Today's task log" : "Today's task log (older tasks need the server)") : `Task log · ${q.rangeL()}`} sub={sub}
+      rows={log.loading ? [] : log.rows} onRow={(t) => () => openDrawer('task', t.id)}
       stats={<>
         <Stat label="Completion rate" value={fmt(a.compRate, 1) + '%'} sub={q.rangeL()} />
         <Stat label="Completed" value={fmt(a.comp)} sub={`of ${fmt(a.sched)} scheduled`} />
@@ -102,8 +148,9 @@ export function Tasks() {
         </Card>
       </>}
       cols={[
+        ...(log.today ? [] : [{ h: 'Date', f: (t) => fmtD(t.sched) }]),
         { h: 'Scheduled', f: (t) => hm(t.sched) }, { h: 'Work order', f: (t) => <Mono>{t.id}</Mono> }, { h: 'Robot', f: (t) => <b>{model.RB[t.rid].name}</b> },
-        { h: 'Zone', f: (t) => t.zone.name }, { h: 'Floor', f: (t) => t.zone.floor.building + ' · ' + t.zone.floor.label }, { h: 'Mode', f: (t) => t.mode },
+        { h: 'Zone', f: (t) => t.zone?.name || t.zoneId || '–' }, { h: 'Floor', f: where }, { h: 'Mode', f: (t) => t.mode },
         { h: 'Duration', n: 1, f: (t) => t.dur + ' min' }, { h: 'Status', f: (t) => <Pill s={t.status} /> }]} />
   );
 }
