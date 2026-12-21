@@ -1,9 +1,9 @@
 // Sign-in page for both roles. /login is tenant sign-in, /admin/login is Mobilise super admin sign-in.
 
-import { useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { homeFor, useAuth } from '../../auth/AuthContext.jsx';
-import { authMode } from '../../auth/authApi.js';
+import { authApi, authMode, ssoStartUrl } from '../../auth/authApi.js';
 import { AIcon, AuthShell, Field, FormError, Submit, isEmail } from '../../auth/AuthShell.jsx';
 
 export function Login({ role }) {
@@ -13,7 +13,15 @@ export function Login({ role }) {
   const loc = useLocation();
   const [f, setF] = useState({ email: loc.state?.email || '', password: '', remember: true });
   const [errs, setErrs] = useState({});
-  const [formErr, setFormErr] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [formErr, setFormErr] = useState(params.get('sso_error') || '');
+  const [sso, setSso] = useState({ enabled: false });
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => { authApi.ssoConfig().then(setSso, () => {}); }, []);
+  // Keep the SSO error on screen but out of the address bar, so a refresh does not show it again.
+  useEffect(() => { if (params.has('sso_error')) setParams({}, { replace: true }); }, [params, setParams]);
+  const startSso = () => { setLeaving(true); window.location.assign(ssoStartUrl({ admin, remember: f.remember, next: loc.state?.from })); };
+  const showForm = !(sso.enabled && sso.only);
   const [note, setNote] = useState(loc.state?.notice || '');
   const [busy, setBusy] = useState(false);
   const up = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
@@ -57,7 +65,16 @@ export function Login({ role }) {
       {note && <div className="auth-ok" role="status"><AIcon n="check" /><span>{note}</span></div>}
       <FormError msg={formErr} />
 
-      <form onSubmit={submit} noValidate className="auth-form">
+      {sso.enabled && (
+        <div className="auth-form">
+          <button type="button" className="auth-btn auth-sso" onClick={startSso} disabled={leaving}>
+            {leaving ? <><span className="auth-spin" />Opening sign-in…</> : <><AIcon n="key" />{sso.label}</>}
+          </button>
+          {showForm && <div className="auth-or"><span>or use your email</span></div>}
+        </div>
+      )}
+
+      {showForm && <form onSubmit={submit} noValidate className="auth-form">
         <Field id="email" label={admin ? 'Staff email' : 'Email'} icon="mail" type="email" placeholder={admin ? "name@mobilise.co.in" : "you@company.com"} autoComplete="username"
           value={f.email} onChange={up('email')} error={errs.email} autoFocus={!f.email} />
         <Field id="password" label="Password" icon="lock" type="password" placeholder="••••••••" autoComplete="current-password"
@@ -65,7 +82,7 @@ export function Login({ role }) {
           right={<Link to="/forgot-password" state={{ email: f.email }} className="auth-link">Forgot password?</Link>} />
         <label className="auth-check"><input type="checkbox" checked={f.remember} onChange={up('remember')} /><span />Keep me signed in on this device</label>
         <Submit busy={busy}>{admin ? 'Sign in to console' : 'Sign in'}</Submit>
-      </form>
+      </form>}
 
       <footer className="auth-foot">
         {admin

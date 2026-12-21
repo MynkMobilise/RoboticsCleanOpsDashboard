@@ -7,6 +7,7 @@ import express from 'express';
 import { config } from './config.js';
 import { errorHandler, notFound } from './lib/http.js';
 import { authRouter } from './routes/auth.js';
+import { ssoRouter } from './routes/sso.js';
 import { adminTenantsRouter } from './routes/adminTenants.js';
 import { adminRobotsRouter } from './routes/adminRobots.js';
 import { tenantRouter } from './routes/tenantSetup.js';
@@ -36,6 +37,7 @@ export function createApp() {
   }
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
+  app.use('/api/auth/sso', ssoRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/admin/tenants', adminTenantsRouter);
   app.use('/api/admin/robots', adminRobotsRouter);

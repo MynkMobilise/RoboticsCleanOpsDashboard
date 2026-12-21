@@ -85,6 +85,16 @@ All ids are integers (auto-increment primary keys); there are no UUIDs. `fleetSi
 
 `workspace` (stored as `tenants.code`) is the tenant's unique, URL-safe ID (3–32 chars, lowercase letters, digits, dashes). Signup returns 409 if the workspace ID or the email is already in use.
 
+### Single sign-on (OpenID Connect)
+
+| Method + path | What it does |
+|---|---|
+| `GET /api/auth/sso/config` | `{ "enabled": true, "label": "Sign in with SSO", "only": false }`, or `{ "enabled": false }` when `SSO_ISSUER` is empty. |
+| `GET /api/auth/sso/start?for=tenant\|admin&remember=1\|0&next=/path` | Full-page navigation. Redirects to the provider (code flow with PKCE, state and nonce kept in a 10-minute httpOnly cookie). |
+| `GET /api/auth/sso/callback` | The provider returns here. On success sets `cleanops_session` and redirects to `<APP_URL>/sso/complete[?next=/path]`; the page calls `GET /api/auth/me`. On failure redirects to `/login` or `/admin/login` with `?sso_error=<message>`. |
+
+Users are matched by the provider's subject id once linked, otherwise by the email claim (`SSO_EMAIL_CLAIM`). No accounts are created by SSO.
+
 ## Super admin: tenants and users
 
 Super admin session required (401 signed out, 403 for tenant users). Implemented in `backend/src/routes/adminTenants.js`;

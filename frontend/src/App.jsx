@@ -6,6 +6,7 @@ import { Login } from './views/auth/Login.jsx';
 import { Signup } from './views/auth/Signup.jsx';
 import { ForgotPassword } from './views/auth/ForgotPassword.jsx';
 import { SetPassword } from './views/auth/SetPassword.jsx';
+import { SsoComplete } from './views/auth/SsoComplete.jsx';
 import { Overview } from './views/Overview.jsx';
 import { LiveMap } from './views/LiveMap.jsx';
 import { Fleet } from './views/Fleet.jsx';
@@ -87,6 +88,7 @@ export default function App() {
       <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/set-password" element={<SetPassword />} />
+      <Route path="/sso/complete" element={<SsoComplete />} />
       <Route path="/admin" element={<RequireAuth><SuperAdminOnly><AdminLayout /></SuperAdminOnly></RequireAuth>}>
         <Route index element={<Navigate to="overview" replace />} />
         <Route path="overview" element={<AdminOverview />} />

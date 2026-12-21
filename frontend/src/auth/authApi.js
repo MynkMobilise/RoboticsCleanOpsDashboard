@@ -80,6 +80,7 @@ const mock = {
   async logout() {},
   /** Mock sessions live only in the browser, so the stored profile is the truth. */
   async me() { throw new AuthError('No server in sample mode.', 0); },
+  async ssoConfig() { return { enabled: false }; },
   async forgotPassword() {
     await wait();
     return { message: 'If an account exists for this email, a reset link is on its way.' };
@@ -149,6 +150,7 @@ const http = {
   tenantSignup: (b) => post('/auth/tenant/signup', b),
   logout: () => post('/auth/logout', {}),
   me: () => call('GET', '/auth/me'),
+  ssoConfig: () => call('GET', '/auth/sso/config'),
   forgotPassword: (b) => post('/auth/password/forgot', b),
   tokenInfo: (b) => post('/auth/password/token', b),
   setPassword: (b) => post('/auth/password/set', b),
@@ -158,4 +160,8 @@ const http = {
 };
 
 export const authApi = MODE === 'http' ? http : mock;
+
+/** Full-page address that starts single sign-on; the backend sends the browser on to the identity provider. */
+export const ssoStartUrl = ({ admin, remember, next }) =>
+  `${BASE}/auth/sso/start?${new URLSearchParams({ for: admin ? 'admin' : 'tenant', remember: remember ? '1' : '0', ...(next ? { next } : {}) })}`;
 export const authMode = MODE;

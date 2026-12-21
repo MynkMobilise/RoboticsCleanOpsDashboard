@@ -110,3 +110,10 @@ body:has(.auth){overflow:auto;height:auto;min-height:100%}
   .auth-main{justify-content:flex-start;padding:24px 16px 32px}
 }
 @media (max-width:560px){.auth-row{grid-template-columns:1fr}.auth-card{padding:22px 18px}.auth-copy small{display:none}}
+
+/* Single sign-on button and the "or" divider under it */
+.auth-btn.auth-sso{background:#fff;color:var(--navy);border:1px solid var(--line);box-shadow:none;letter-spacing:.06em}
+.auth-btn.auth-sso:hover:not(:disabled){background:#F3F7FC;box-shadow:0 6px 16px -10px rgba(0,42,100,.5)}
+.auth-btn.auth-sso .auth-spin{border-color:rgba(0,42,100,.25);border-top-color:var(--navy)}
+.auth-or{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em}
+.auth-or::before,.auth-or::after{content:"";flex:1;height:1px;background:var(--line)}

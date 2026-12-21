@@ -69,6 +69,8 @@ export function AuthProvider({ children }) {
     loginTenant: async ({ remember, ...b }) => start(await authApi.tenantLogin(b), remember),
     loginAdmin: async ({ remember, ...b }) => start(await authApi.adminLogin(b), remember),
     signupTenant: (b) => authApi.tenantSignup(b),
+    /** After single sign-on the backend has already set the session cookie; load the profile it belongs to. */
+    completeSso: async () => start(await authApi.me(), true),
     /** Keeps the stored profile in step after the user edits their own name. */
     refreshSession: (s) => { store(s); setSession(s); },
     logout: async () => {

@@ -67,6 +67,8 @@ model User {
   phone        String?    @db.VarChar(20)
   /// NULL until an invited user sets a password through the emailed link.
   passwordHash String?    @map("password_hash") @db.VarChar(100)
+  /// Single sign-on identity ("<issuer>|<sub>"), set the first time the user signs in through SSO.
+  ssoSubject   String?    @unique @map("sso_subject") @db.VarChar(191)
   role         UserRole   @default(TENANT_USER)
   status       UserStatus @default(ACTIVE)
   lastLoginAt  DateTime?  @map("last_login_at")
